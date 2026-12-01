@@ -91,6 +91,12 @@ DEFAULTS = {
                  "jql": "", "verify_ssl": True},
         "plane": {"url": "", "web_url": "", "workspace": "", "api_key": "", "projects": [], "verify_ssl": True},
     },
+    "teamboard": {                   # halaman Pantau Tim
+        "weights": {"todo": 0.0, "doing": 0.5, "review": 0.8, "qa": 0.9, "done": 1.0},   # bobot progres per status
+        "period_days": 30,           # periode default (hari)
+        "stuck_days": 3,             # tiket dianggap macet jika tidak berubah selama N hari
+        "overload_ratio": 1.5,       # beban kerja > N kali median tim ditandai
+    },
     "security": {"enabled": True, "projects": [], "branch": "", "interval_minutes": 30, "mr_check": True,
                  "alert_min_severity": "high", "auto_project_days": 120},
     "dora": {"enabled": True, "projects": [], "source": "auto", "environment": "auto", "production_branch": "",
@@ -367,6 +373,15 @@ def validate(cfg):
             re.compile(cfg["dora"]["fix_pattern"])
         except re.error as ex:
             raise ConfigError(f"dora.fix_pattern bukan regex yang valid: {ex}") from None
+    tb = cfg["teamboard"]
+    _int(cfg, "teamboard.period_days", lo=7, hi=365)
+    _int(cfg, "teamboard.stuck_days", lo=1, hi=60)
+    try:
+        tb["overload_ratio"] = max(1.0, float(tb.get("overload_ratio") or 1.5))
+        w = {**DEFAULTS["teamboard"]["weights"], **(tb.get("weights") or {})}
+        tb["weights"] = {k: min(1.0, max(0.0, float(w[k]))) for k in DEFAULTS["teamboard"]["weights"]}
+    except (TypeError, ValueError):
+        raise ConfigError("teamboard.weights dan overload_ratio harus angka") from None
     tk = cfg["tracker"]
     tk["provider"] = str(tk.get("provider") or "jira").strip().lower()
     if tk["provider"] not in ("jira", "plane", "none"):
