@@ -308,6 +308,15 @@ class App:
                         log.info("Pembersihan data lama: %s baris", n)
                 except Exception:
                     log.exception("prune gagal")
+            if time.time() - getattr(self, "_last_tsnap", 0) > 6 * 3600:
+                self._last_tsnap = time.time()
+                try:
+                    from .tracker import Tracker
+                    n = Tracker(self.cfg, self.store).snapshot_today()
+                    if n:
+                        log.info("Snapshot tracker harian: %s tiket", n)
+                except Exception as ex:
+                    log.warning("Snapshot tracker harian gagal: %s", short_error(ex))
             self._drain_bg()
             if self._threaded:
                 self._run_actions(wait=2.0)

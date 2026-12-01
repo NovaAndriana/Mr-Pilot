@@ -273,3 +273,60 @@ def test_old_config_without_tracker_block_reads_env(tmp_path, monkeypatch):
                                           "tracker:\n  provider: jira\n  plane:\n    url: https://own\n")
     cfg = load_config(str(tmp_path / "config.yaml"))
     assert cfg["tracker"]["provider"] == "jira" and cfg["tracker"]["plane"]["url"] == "https://own"
+
+
+def test_extra_fields_from_jira_and_plane():
+    issue = jira_issue("IDAS-9", "Fitur", "Done", "done", ("Joko", "joko", ""))
+    issue["fields"].update(priority={"name": "High"}, labels=["be", "go"], created="2026-11-01T08:00:00.000+0000",
+                           resolutiondate="2026-11-05T08:00:00.000+0000", timeoriginalestimate=28800,
+                           parent={"key": "IDAS-1"})
+    s = Session({"/rest/api/2/search": {"issues": [issue, jira_issue("IDAS-10", "Polos", "To Do", "new", None)],
+                                        "total": 2}})
+    a, b = Tracker(cfg(provider="jira"), Store(":memory:"), s).items()
+    assert (a["priority"], a["labels"], a["estimate"], a["parent"]) == ("High", ["be", "go"], 8.0, "IDAS-1")
+    assert a["created"] and a["done_at"] and a["done_at"] > a["created"]
+    assert (b["priority"], b["labels"], b["estimate"], b["created"], b["done_at"]) == ("", [], None, None, None), \
+        "field yang tidak ada tetap ada dengan nilai kosong"
+
+    w = plane_item(5, "Quota", "In Progress", "started", [])
+    w.update(priority="urgent", estimate_point=3, completed_at=None)
+    w2 = plane_item(6, "Tanpa prioritas", "Open", "unstarted", [])
+    w2["priority"] = "none"
+    s = Session({"/projects/": {"results": [{"id": "p1", "name": "AkuSign", "identifier": "IDAS"}]},
+                 "/projects/p1/work-items/": {"results": [w, w2], "next_page_results": False}})
+    p1, p2 = Tracker(cfg(provider="plane"), Store(":memory:"), s).items()
+    assert (p1["priority"], p1["estimate"], p1["done_at"]) == ("urgent", 3.0, None) and p1["created"]
+    assert p2["priority"] == "" and p2["labels"] == []
+
+
+def test_snapshot_is_saved_once_per_day_and_read_back():
+    store = Store(":memory:")
+    s = Session({"/rest/api/2/search": {"issues": [jira_issue("IDAS-1", "A", "In Progress", "indeterminate",
+                                                              ("Joko", "joko", ""))], "total": 1}})
+    t = Tracker(cfg(provider="jira"), store, s)
+    t.items()
+    day = date.today().isoformat()
+    assert store.tracker_snapshot_exists(day, "jira") and not store.tracker_snapshot_exists(day, "plane")
+    assert t.snapshot_today() == 0, "hari ini sudah ada, tidak menarik ulang"
+    t.items(force=True)  # same day again: replaced, not duplicated
+    hist = store.tracker_history("jira", "2000-01-01")
+    assert hist == {"IDAS-1": [(day, "In Progress", "doing")]}
+    store.save_tracker_snapshot("2020-01-01", "jira", [{"key": "OLD-1", "state": "Open", "group": "todo", "people": []}])
+    store.prune()
+    assert "OLD-1" not in store.tracker_history("jira", "2000-01-01"), "snapshot lama dibersihkan setelah 120 hari"
+
+
+def test_snapshot_today_pulls_when_day_has_none():
+    store = Store(":memory:")
+    s = Session({"/rest/api/2/search": {"issues": [jira_issue("IDAS-1", "A", "To Do", "new", None)], "total": 1}})
+    t = Tracker(cfg(provider="jira"), store, s)
+    assert t.snapshot_today() == 1 and store.tracker_snapshot_exists(date.today().isoformat(), "jira")
+    off = Tracker(cfg(provider="none"), Store(":memory:"), s)
+    assert off.snapshot_today() == 0
+
+
+def test_ts_parses_jira_offsets_without_colon():
+    from mr_pilot.tracker import _ts
+    assert _ts("2026-11-01T08:00:00.000+0000") == _ts("2026-11-01T08:00:00+00:00") == _ts("2026-11-01T08:00:00Z")
+    assert _ts("2026-11-01T15:00:00.000+0700") == _ts("2026-11-01T08:00:00Z")
+    assert _ts("bukan tanggal") is None and _ts(None) is None

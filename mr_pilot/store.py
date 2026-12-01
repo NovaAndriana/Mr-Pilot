@@ -74,6 +74,10 @@ class Store:
                 task_id INTEGER, day TEXT, progress TEXT, pct INTEGER, status TEXT, status_note TEXT,
                 next_action TEXT, blocker TEXT, waiting_on TEXT, updated_at REAL, PRIMARY KEY(task_id, day));
             CREATE INDEX IF NOT EXISTS ix_daily_day ON daily_entries(day);
+            CREATE TABLE IF NOT EXISTS tracker_snapshots(
+                day TEXT, provider TEXT, key TEXT, state TEXT, grp TEXT, assignee TEXT, updated REAL,
+                PRIMARY KEY(day, provider, key));
+            CREATE INDEX IF NOT EXISTS ix_tsnap_key ON tracker_snapshots(provider, key, day);
             CREATE TABLE IF NOT EXISTS dora_incidents(
                 key TEXT PRIMARY KEY, project_id INTEGER, project TEXT, title TEXT, created_at REAL,
                 closed_at REAL, web_url TEXT);
@@ -142,6 +146,30 @@ class Store:
         with self.lock:
             self.db.execute("DELETE FROM kv WHERE k=?", (k,))
             self.db.commit()
+
+    # ------------------------------------------------------ tracker snapshots
+    def save_tracker_snapshot(self, day, provider, items):
+        rows = [(day, provider, i["key"], i.get("state") or "", i.get("group") or "",
+                 ", ".join((p.get("name") or p.get("username") or "") for p in i.get("people") or []),
+                 i.get("updated")) for i in items if i.get("key")]
+        with self.lock:
+            self.db.executemany("INSERT OR REPLACE INTO tracker_snapshots VALUES(?,?,?,?,?,?,?)", rows)
+            self.db.commit()
+        return len(rows)
+
+    def tracker_snapshot_exists(self, day, provider):
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM tracker_snapshots WHERE day=? AND provider=? LIMIT 1",
+                                   (day, provider)).fetchone() is not None
+
+    def tracker_history(self, provider, since_day):
+        """{key: [(day, state, grp), ...]} oldest first, for days >= since_day."""
+        out = {}
+        with self.lock:
+            for r in self.db.execute("SELECT key, day, state, grp FROM tracker_snapshots "
+                                     "WHERE provider=? AND day>=? ORDER BY key, day", (provider, since_day)):
+                out.setdefault(r[0], []).append((r[1], r[2], r[3]))
+        return out
 
     # ------------------------------------------------------------ violations
     def replace_mr_violations(self, mr_key, sha, project, vs):
@@ -223,6 +251,8 @@ class Store:
                               ("DELETE FROM dora_deploys WHERE finished_at < ?", 400),
                               ("DELETE FROM dora_incidents WHERE created_at < ?", 400)):
                 n += self.db.execute(sql, (now - days * 86400,)).rowcount
+            n += self.db.execute("DELETE FROM tracker_snapshots WHERE day < ?",
+                                 (time.strftime("%Y-%m-%d", time.localtime(now - 120 * 86400)),)).rowcount
             # reject prompts that were never answered
             n += self.db.execute("DELETE FROM kv WHERE k LIKE 'reject:%' AND rowid NOT IN "
                                  "(SELECT rowid FROM kv WHERE k LIKE 'reject:%' ORDER BY rowid DESC LIMIT 50)").rowcount
