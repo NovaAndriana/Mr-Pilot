@@ -353,6 +353,13 @@ class Dashboard:
             self._tracker = Tracker(self.cfg, self.store)
         return self._tracker
 
+    @property
+    def teamboard(self):
+        if getattr(self, "_teamboard", None) is None:
+            from .teamboard import TeamBoard
+            self._teamboard = TeamBoard(self.cfg, self.store, self.tracker, self.delivery)
+        return self._teamboard
+
     def app_delivery_team(self):
         return self.delivery.team()
 
@@ -541,6 +548,9 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.app.daily.day(day))
             if u.path == "/api/tracker":
                 return self._send(200, self.app.tracker.status())
+            if u.path == "/api/team":
+                return self._send(200, self.app.teamboard.build((q.get("team") or [""])[0] or None,
+                                                                self._qint(q, "days", 30, 7, 365)))
             if u.path in ("/api/delivery", "/api/delivery.docx", "/api/delivery.txt"):
                 return self._delivery_get(u.path, q)
             if u.path == "/api/summary":

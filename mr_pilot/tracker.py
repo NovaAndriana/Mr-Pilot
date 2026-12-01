@@ -393,17 +393,19 @@ class Tracker:
             return {"ok": False, "provider": cur, "message": f"Gagal: {short_error(ex)}"}
         return {"ok": True, "provider": cur, "message": f"Tersambung ke {impl.label} ({who})."}
 
-    def items(self, force=False):
+    def items(self, force=False, lookback=None):
+        """`lookback` = how many days of finished tickets to include (default tracker.lookback_days)."""
         cur = self.provider()
         impl = self._impl(cur)
         if impl is None or not impl.configured():
             return []
         ttl = float(self.cfg.get("cache_minutes") or 5) * 60
-        hit = self._cache.get(cur)
+        days = max(int(lookback or 0), int(self.cfg.get("lookback_days") or 7))
+        hit = self._cache.get((cur, days))
         if hit and not force and time.time() - hit[0] < ttl:
             return [dict(i) for i in hit[1]]
-        items = impl.fetch(int(self.cfg.get("lookback_days") or 7))
-        self._cache[cur] = (time.time(), items)
+        items = impl.fetch(days)
+        self._cache[(cur, days)] = (time.time(), items)
         self.record(cur, items)
         return [dict(i) for i in items]
 
@@ -421,10 +423,10 @@ class Tracker:
             return 0
         return len(self.items(force=True))
 
-    def team_items(self, members, force=False):
+    def team_items(self, members, force=False, lookback=None):
         """[(item, [members])] for items assigned to someone on the team."""
         out = []
-        for it in self.items(force):
+        for it in self.items(force, lookback):
             who = match_members(it, members)
             if who:
                 out.append((it, who))
