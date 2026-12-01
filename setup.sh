@@ -102,20 +102,34 @@ ensure_docker() {
     case "$(uname -s)" in
       Linux)
         say "Docker belum terpasang."
+        [ "$(id -u)" -eq 0 ] || [ -n "$SUDO" ] || { echo "Memasang Docker butuh root atau sudo. Jalankan sebagai root, atau instal Docker manual: https://docs.docker.com/engine/install/"; exit 1; }
         ask_yn "Instal Docker sekarang (get.docker.com)?" y || { echo "Batal."; exit 1; }
         curl -fsSL https://get.docker.com | $SUDO sh
-        [ -n "$SUDO" ] && $SUDO usermod -aG docker "$USER" || true
+        [ -n "$SUDO" ] && $SUDO usermod -aG docker "${USER:-$(id -un)}" || true
         ;;
-      Darwin) echo "Instal Docker Desktop dulu: brew install --cask docker  (lalu buka Docker.app)"; exit 1 ;;
+      Darwin)
+        say "Docker belum terpasang."
+        if ! command -v brew >/dev/null 2>&1; then
+          echo "Homebrew tidak ditemukan. Instal Docker Desktop (https://www.docker.com/products/docker-desktop/) atau OrbStack,"
+          echo "buka sekali sampai siap, lalu ulangi perintah ini."; exit 1
+        fi
+        ask_yn "Instal Docker Desktop dengan Homebrew sekarang?" y || { echo "Batal."; exit 1; }
+        brew install --cask docker || { echo "Gagal memasang. Instal manual: https://www.docker.com/products/docker-desktop/"; exit 1; }
+        ;;
       *) echo "Instal Docker Desktop dulu: https://www.docker.com/products/docker-desktop/  (Windows: pakai setup.bat)"; exit 1 ;;
     esac
   fi
   if ! docker info >/dev/null 2>&1; then
-    if [ -n "$SUDO" ] && $SUDO docker info >/dev/null 2>&1; then
+    if [ "$(uname -s)" = Linux ] && [ -n "$SUDO" ] && $SUDO docker info >/dev/null 2>&1; then
       DOCKER="$SUDO docker"   # grup docker belum aktif di sesi ini
     elif [ "$(uname -s)" = Linux ]; then
       $SUDO systemctl enable --now docker >/dev/null 2>&1 || true; sleep 2
       docker info >/dev/null 2>&1 || DOCKER="$SUDO docker"
+    elif [ "$(uname -s)" = Darwin ]; then
+      say "Menjalankan Docker Desktop (pertama kali, izinkan permintaan di layar jika muncul)"
+      open -a Docker >/dev/null 2>&1 || open -a OrbStack >/dev/null 2>&1 || true
+      for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 3; done
+      docker info >/dev/null 2>&1 || { echo "Docker belum berjalan. Buka Docker Desktop sampai siap, lalu ulangi."; exit 1; }
     else
       echo "Docker belum berjalan. Buka Docker Desktop lalu ulangi."; exit 1
     fi
@@ -123,6 +137,20 @@ ensure_docker() {
   $DOCKER compose version >/dev/null 2>&1 || { echo "Plugin 'docker compose' tidak ada. Update Docker."; exit 1; }
 }
 dc() { $DOCKER compose "$@"; }
+
+fetch_image() {
+  # Ambil image siap pakai dari registry (MRP_IMAGE di .env). Jika tidak bisa (paket belum publik, offline,
+  # tidak ada untuk arsitektur CPU ini), build dari source supaya instalasi tetap jalan.
+  local img; img=$(kv MRP_IMAGE)
+  if [ -n "$img" ] && [ "$img" != "mr-pilot:local" ]; then
+    say "Mengambil image $img"
+    if dc pull mr-pilot; then return 0; fi
+    say "Image tidak bisa diambil (belum publik, offline, atau tidak ada untuk CPU ini): build dari source"
+  else
+    say "Build image (beberapa menit pertama kali)"
+  fi
+  dc build
+}
 
 wait_healthy() {
   local port; port=$(kv MRP_PORT); port=${port:-8787}
@@ -152,7 +180,7 @@ case "$CMD" in
   install)
     ensure_docker
     say "Konfigurasi Docker"
-    if [ ! -f .env ] || [ -n "$BIND$PORT$CLAUDE$OLLAMA" ]; then
+    if [ ! -f .env ] || [ -z "$(kv MRP_BIND)" ] || [ -n "$BIND$PORT$CLAUDE$OLLAMA" ]; then
       if [ -z "$BIND" ]; then
         if ask_yn "Dashboard bisa dibuka dari komputer lain di jaringan (mode server)?" n; then BIND=0.0.0.0; else BIND=127.0.0.1; fi
       fi
@@ -168,8 +196,7 @@ case "$CMD" in
     fi
     mkdir -p data/home
     sync_claude_code_build
-    say "Build image (beberapa menit pertama kali)"
-    dc build
+    fetch_image
     say "Wizard konfigurasi"
     if [ "$NONINT" = 1 ]; then dc run --rm -T mr-pilot setup --non-interactive; else dc run --rm mr-pilot setup; fi
     say "Menjalankan"
@@ -186,8 +213,8 @@ case "$CMD" in
     ensure_docker
     if [ -d .git ]; then say "git pull"; git pull --ff-only || true; fi
     sync_claude_code_build
-    say "Build & restart"
-    if [ -n "$(kv MRP_IMAGE)" ] && [ "$(kv MRP_IMAGE)" != "mr-pilot:local" ]; then dc pull mr-pilot; else dc build; fi
+    say "Perbarui & restart"
+    fetch_image
     dc up -d --remove-orphans
     wait_healthy || true; summary ;;
   ci)

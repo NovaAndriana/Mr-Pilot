@@ -27,6 +27,25 @@ MR baru (Anda Reviewer / Assignee) ─► review otomatis ─► kartu di Telegr
 
 ## 1. Mulai cepat
 
+### Instalasi satu perintah
+
+macOS, Linux, dan WSL (Windows: pakai `setup.bat` di tabel bawah; `install.ps1` menyusul). Satu baris di terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/NovaAndriana/Mr-Pilot/main/install.sh | bash
+```
+
+Yang terjadi: Docker dipasang jika belum ada (Linux lewat skrip resmi Docker, macOS lewat Homebrew), MR Pilot diunduh ke `~/mr-pilot`, image siap pakai diambil dari GHCR (jika tidak bisa, otomatis build dari source), wizard konfigurasi berjalan, MR Pilot menyala, dan dashboard terbuka di browser.
+
+- **Update:** jalankan lagi baris yang sama. Source diperbarui, `data/` (token, config, database) tidak disentuh.
+- **Opsi:** tambahkan `bash -s -- --server --port=8787` (opsi `setup.sh` seperti `--with-ollama` juga diteruskan), `--dir=PATH` untuk folder lain, `--ref=v1.2.0` untuk versi rilis tertentu, `--no-image` untuk selalu build dari source.
+- **Lebih hati-hati:** unduh dulu, baca, baru jalankan: `curl -fsSLO https://raw.githubusercontent.com/NovaAndriana/Mr-Pilot/main/install.sh && less install.sh && bash install.sh`. Untuk produksi, pasang versi bertag: `--ref=vX.Y.Z`.
+- **Hapus:** `bash ~/mr-pilot/install.sh --uninstall` menghentikan container (data tetap); tambah `--purge` untuk menghapus folder beserta data.
+- **Tanpa terminal** (CI, otomasi): installer otomatis memakai mode non-interaktif; isi token lewat variabel environment atau `./setup.sh config` sesudahnya.
+- **Image GHCR privat?** Pull akan ditolak dan installer otomatis build dari source (lebih lama). Agar cepat: di GitHub buka *Packages → mr-pilot → Package settings → Change visibility → Public*. Image saat ini dibuat untuk CPU `amd64`; di Apple Silicon/ARM pull biasanya ditolak (tidak ada image untuk CPU itu), lalu installer build dari source.
+
+Cara lain, dari folder hasil `git clone`:
+
 Satu perintah memasang Docker (jika belum ada), build, menjalankan wizard konfigurasi, lalu menyalakan MR Pilot.
 
 | Di mana | Perintah |
