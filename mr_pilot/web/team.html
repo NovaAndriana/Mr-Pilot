@@ -77,6 +77,11 @@
   <div id="msg"></div>
   <div class="metrics six" id="metrics"></div>
 
+  <div class="panel" id="att-panel" style="margin-bottom:24px" hidden>
+    <div class="panel-h"><h2>Perlu perhatian</h2><span class="muted" style="font-size:13px" id="att-count"></span></div>
+    <div class="tscroll" id="attention"></div>
+  </div>
+
   <div class="panel">
     <div class="panel-h"><h2>Alur status</h2><span class="muted" style="font-size:13px">Klik untuk menyaring daftar tiket</span></div>
     <div class="panel-b"><div class="flow" id="flow"></div></div>
@@ -92,6 +97,22 @@
     <div class="panel-h"><h2>Daftar tiket</h2><span class="muted" style="font-size:13px" id="count"></span></div>
     <div class="panel-b" style="padding-bottom:0"><div class="filters" style="margin:0"><input class="search" id="q" type="search" placeholder="Cari kode, judul, atau nama" aria-label="Cari tiket"><button class="btn ghost sm" id="clear">Hapus filter</button></div></div>
     <div class="tscroll" id="items"></div>
+  </div>
+
+  <div class="grid2" style="margin-top:24px">
+    <div class="panel">
+      <div class="panel-h"><h2>Tiket selesai per minggu</h2><span class="muted" style="font-size:13px">8 minggu terakhir</span></div>
+      <div class="panel-b"><div class="chart" id="c-week"></div></div>
+    </div>
+    <div class="panel">
+      <div class="panel-h"><h2>MR terbuka terlama</h2><span class="muted" style="font-size:13px">anggota tim</span></div>
+      <div class="tscroll" id="mrq"></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <div class="panel-h"><h2>Kebersihan data</h2><span class="muted" style="font-size:13px">supaya angka di atas bisa dipercaya</span></div>
+    <div class="panel-b" id="hyg" style="font-size:13px"></div>
   </div>
 
   <div class="panel" style="margin-top:24px">
@@ -122,8 +143,8 @@ function renderMetrics(s) {
     card("Tiket aktif", s.active, "", `${s.total} tiket dalam cakupan`),
     card("Sedang dikerjakan", s.doing, "", "status Doing"),
     card("Review dan QA", s.review_qa, "", "menunggu orang lain"),
-    card("Terlambat", s.overdue, "", "lewat tanggal jatuh tempo"),
-    card("Selesai", s.done, "", `dalam ${st.days} hari terakhir`),
+    card("Terlambat", s.overdue, "", `${s.stuck} tiket macet`),
+    card("Selesai", s.done, "", `${st.days} hari terakhir` + (s.lead_days != null ? `; lead time median ${String(s.lead_days).replace(".", ",")} hari` : "")),
   ].join("");
 }
 
@@ -141,12 +162,47 @@ function stack(counts) {
 
 function renderPeople(people) {
   if (!people.length) { $("#people").innerHTML = `<div class="panel-b muted">Belum ada anggota.</div>`; return; }
-  $("#people").innerHTML = `<table><thead><tr><th>Nama</th><th>Tim</th><th>Progres</th><th class="num">Aktif</th><th class="num">MR terbuka</th><th class="num">Tertua (hari)</th><th class="num">Terlambat</th></tr></thead><tbody>` +
+  $("#people").innerHTML = `<table><thead><tr><th>Nama</th><th>Tim</th><th>Progres</th><th class="num">Aktif</th><th class="num">MR terbuka</th><th class="num">Di status terlama (hari)</th><th class="num">Terlambat</th><th>Beban</th></tr></thead><tbody>` +
     people.map(p => `<tr class="person" data-u="${esc(p.username)}" aria-selected="${st.person === p.username}">
       <td><strong>${esc(p.name)}</strong> <span class="muted mono">@${esc(p.username)}</span></td><td>${esc(p.team)}</td>
       <td>${stack(p.counts)}</td><td class="num">${p.active}</td><td class="num">${p.mr_open}</td>
-      <td class="num">${p.active ? p.oldest_days : "–"}</td><td class="num">${p.overdue ? `<span class="chip err">${p.overdue}</span>` : "0"}</td></tr>`).join("") + `</tbody></table>`;
+      <td class="num">${p.active ? p.oldest_days : "–"}</td><td class="num">${p.overdue ? `<span class="chip err">${p.overdue}</span>` : "0"}</td>
+      <td>${p.overloaded ? `<span class="chip wrn" title="Tiket aktif + MR terbuka jauh di atas median tim">tinggi (${p.load})</span>` : p.load}</td></tr>`).join("") + `</tbody></table>`;
   $("#legend").innerHTML = GROUPS.map(g => `<span class="g-${g}">${GL[g]}</span>`).join("");
+}
+
+const daysCell = i => i.status_days == null ? "–" : (i.status_days_min ? "≥ " : "") + i.status_days;
+const mrLinks = mrs => (mrs || []).map(m => `<a class="mono" href="${esc(safeUrl(m.url))}" target="_blank" rel="noopener" title="${esc(m.state)}">!${esc(m.iid)}</a>`).join(" ") || "–";
+const flagChips = fl => (fl || []).map(f => `<span class="chip ${["terlambat", "macet"].includes(f) ? "err" : "wrn"}">${esc(f)}</span>`).join(" ");
+
+function renderAttention(list) {
+  $("#att-panel").hidden = !list.length;
+  $("#att-count").textContent = list.length ? `${list.length} tiket, yang paling mendesak di atas` : "";
+  $("#attention").innerHTML = list.length ? `<table><tbody>` + list.map(i => `<tr><td class="tkey"><a href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${esc(i.key)}</a></td>
+    <td class="ttl">${esc(i.title)}</td><td>${esc(i.people.join(", "))}</td><td><span class="chip g-${i.group}" style="border-left:4px solid var(--gc)">${esc(i.state || GL[i.group])}</span></td>
+    <td class="num">${daysCell(i)} hari</td><td>${flagChips(i.flags)}</td></tr>`).join("") + `</tbody></table>` : "";
+}
+
+function renderWeekly(weekly) {
+  const host = $("#c-week");
+  if (!weekly.some(w => w.done)) { host.innerHTML = `<div class="muted" style="padding:24px 0">Belum ada tiket selesai dalam 8 minggu terakhir.</div>`; return; }
+  stackedColumns(host, weekly, [{ key: "done", label: "Selesai", color: "--add" }], { label: "Tiket selesai per minggu", height: 200 });
+}
+
+function renderMrQueue(q) {
+  $("#mrq").innerHTML = q.length ? `<table><thead><tr><th>MR</th><th>PIC</th><th class="num">Umur (hari)</th></tr></thead><tbody>` +
+    q.map(m => `<tr><td><a href="${esc(safeUrl(m.url))}" target="_blank" rel="noopener"><span class="mono">!${esc(m.iid)}</span> ${esc(m.title)}</a>${m.has_ticket ? "" : ` <span class="chip wrn">tanpa kode tiket</span>`}</td>
+      <td>${esc(m.people.join(", "))}</td><td class="num">${m.age_days ?? "–"}</td></tr>`).join("") + `</tbody></table>`
+    : `<div class="panel-b muted">Tidak ada MR terbuka milik anggota tim.</div>`;
+}
+
+function renderHygiene(h) {
+  const rows = [];
+  rows.push(`<li><strong>${h.unassigned}</strong> tiket aktif tanpa assignee di periode ini.</li>`);
+  rows.push(`<li><strong>${h.stale}</strong> tiket tim tidak berubah 14 hari atau lebih.</li>`);
+  rows.push(`<li><strong>${h.mr_without_ticket}</strong> MR terbuka anggota tim tanpa kode tiket di judul, branch, atau deskripsi.</li>`);
+  if ((h.unknown_people || []).length) rows.push(`<li>Assignee yang belum cocok dengan anggota tim terdaftar: ${h.unknown_people.map(u => `<span class="chip">${esc(u.name)} (${u.count})</span>`).join(" ")}. Kalau ini anggota tim, isi kolom "Di Jira/Plane" di halaman Delivery tim.</li>`);
+  $("#hyg").innerHTML = `<ul style="margin:0;padding-left:18px;display:grid;gap:6px">${rows.join("")}</ul>`;
 }
 
 function renderItems(items) {
@@ -155,12 +211,12 @@ function renderItems(items) {
     (!q || (i.key + " " + i.title + " " + i.people.join(" ")).toLowerCase().includes(q)));
   $("#count").textContent = `${rows.length} dari ${items.length} tiket`;
   if (!rows.length) { $("#items").innerHTML = `<div class="panel-b muted">Tidak ada tiket yang cocok.</div>`; return; }
-  $("#items").innerHTML = `<table><thead><tr><th>Tiket</th><th>Judul</th><th>PIC</th><th>Status</th><th class="num">Umur (hari)</th><th>Jatuh tempo</th><th>Catatan</th></tr></thead><tbody>` +
+  $("#items").innerHTML = `<table><thead><tr><th>Tiket</th><th>Judul</th><th>PIC</th><th>Status</th><th class="num">Di status (hari)</th><th>MR</th><th>Jatuh tempo</th><th>Catatan</th></tr></thead><tbody>` +
     rows.slice(0, 300).map(i => `<tr><td class="tkey"><a href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${esc(i.key)}</a></td>
       <td class="ttl">${esc(i.title)}</td><td>${esc(i.people.join(", "))}</td>
       <td><span class="chip g-${i.group}" style="border-left:4px solid var(--gc)">${esc(i.state || GL[i.group])}</span></td>
-      <td class="num">${i.age_days ?? "–"}</td><td>${i.due ? shortDate(i.due.slice(0, 10)) : "–"}</td>
-      <td>${i.flags.map(f => `<span class="chip ${f === "hampir jatuh tempo" ? "wrn" : "err"}">${esc(f)}</span>`).join(" ")}</td></tr>`).join("") +
+      <td class="num">${i.group === "done" ? "–" : daysCell(i)}</td><td>${mrLinks(i.mrs)}</td><td>${i.due ? shortDate(i.due.slice(0, 10)) : "–"}</td>
+      <td>${flagChips(i.flags)}</td></tr>`).join("") +
     `</tbody></table>` + (rows.length > 300 ? `<div class="panel-b muted">Menampilkan 300 pertama. Persempit dengan filter di atas.</div>` : "");
 }
 
@@ -168,7 +224,9 @@ function renderHow(d) {
   const w = d.weights || {}, p = g => String(w[g] ?? 0).replace(".", ",");
   $("#how").innerHTML = `<p style="margin:0 0 8px"><strong>Progres</strong> = rata-rata bobot status semua tiket dalam cakupan. Bobot saat ini: To Do ${p("todo")}, Doing ${p("doing")}, Review ${p("review")}, QA ${p("qa")}, Done ${p("done")} (ubah di <span class="mono">teamboard.weights</span> pada config).</p>
     <p style="margin:0 0 8px"><strong>Cakupan</strong>: tiket milik anggota tim terdaftar yang masih terbuka, ditambah tiket Done dalam periode terpilih. Tiket Cancelled tidak dihitung.</p>
-    <p style="margin:0"><strong>Umur</strong> = hari sejak tiket terakhir diubah di tracker. <strong>Macet</strong> = Doing, Review, atau QA yang tidak berubah beberapa hari. <strong>MR terbuka</strong> = MR GitLab yang di-assign ke orang tersebut.</p>`;
+    <p style="margin:0 0 8px"><strong>Di status (hari)</strong> dihitung dari snapshot harian MR Pilot; tanda "≥" berarti tiket sudah di status itu sejak snapshot pertama, jadi angkanya batas bawah. Sebelum ada snapshot dipakai tanggal terakhir diubah di tracker. <strong>Macet</strong> = Doing, Review, atau QA yang tidak berpindah status beberapa hari.</p>
+    <p style="margin:0 0 8px"><strong>Tiket dan MR</strong> dikaitkan lewat kode tiket (mis. IDAS-5377) di judul, nama branch, atau deskripsi MR. <strong>Tanpa MR</strong> = tiket Doing/Review tanpa MR sama sekali. <strong>MR sudah merge</strong> = semua MR tiket itu sudah merge padahal status belum maju.</p>
+    <p style="margin:0"><strong>Beban</strong> = tiket aktif + MR terbuka; ditandai tinggi bila lebih dari ${d.summary.median_load != null ? "1,5 kali median tim (median sekarang " + d.summary.median_load + ")" : "1,5 kali median tim"}. <strong>Throughput</strong> memakai tanggal selesai dari tracker.</p>`;
 }
 
 function render() {
@@ -180,11 +238,15 @@ function render() {
   if (d.error) notes.push(`<div class="banner err" role="alert">${esc(d.error)}</div>`);
   (d.notes || []).forEach(n => notes.push(`<div class="banner">${esc(n)}</div>`));
   $("#msg").innerHTML = notes.join("");
-  if (d.error) { ["#metrics", "#flow", "#people", "#items"].forEach(s => $(s).innerHTML = ""); $("#count").textContent = ""; return; }
+  if (d.error) { ["#metrics", "#flow", "#people", "#items", "#c-week", "#mrq", "#hyg"].forEach(s => $(s).innerHTML = ""); $("#att-panel").hidden = true; $("#count").textContent = ""; return; }
   renderMetrics(d.summary);
+  renderAttention(d.attention || []);
   renderFlow(d.columns);
   renderPeople(d.people);
   renderItems(d.items);
+  renderWeekly(d.weekly || []);
+  renderMrQueue(d.mr_queue || []);
+  renderHygiene(d.hygiene || {});
   renderHow(d);
 }
 
