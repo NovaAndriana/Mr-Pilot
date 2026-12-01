@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pantau Tim · MR Pilot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .metrics.six { grid-template-columns:repeat(6, minmax(0,1fr)); }
+  @media (max-width: 1100px) { .metrics.six { grid-template-columns:repeat(3, minmax(0,1fr)); } }
+  @media (max-width: 560px) { .metrics.six { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+  .g-todo { --gc:var(--infofill); } .g-doing { --gc:var(--s1); } .g-review { --gc:var(--warnfill); }
+  .g-qa { --gc:var(--s2); } .g-done { --gc:var(--add); }
+  .flow { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; }
+  .flow button { text-align:left; background:var(--surface-2); border:1px solid var(--line); border-radius:10px; padding:12px 14px;
+    cursor:pointer; color:var(--ink); border-top:4px solid var(--gc); font:inherit; }
+  .flow button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); border-top-color:var(--gc); }
+  .flow .n { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .flow .l { font-size:13px; color:var(--ink-2); }
+  @media (max-width: 700px) { .flow { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+  .stack { display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--surface-2); box-shadow:inset 0 0 0 1px var(--line); min-width:140px; }
+  .stack i { display:block; background:var(--gc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--ink-2); margin-top:12px; }
+  .legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--gc); margin-right:6px; vertical-align:-1px; }
+  .person { cursor:pointer; } .person:hover td { background:var(--surface-2); }
+  .person[aria-selected="true"] td { background:var(--accent-soft); }
+  .banner { border:1px solid var(--line); background:var(--warn-soft); color:var(--warn); border-radius:10px; padding:12px 16px; margin:0 0 18px; }
+  .banner.err { background:var(--del-soft); color:var(--del); }
+  .tkey { font-family:var(--mono); white-space:nowrap; }
+  .ttl { min-width:240px; }
+  input.search { padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; min-width:280px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="/" style="text-decoration:none">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6" cy="6" r="2.5" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="18" r="2.5" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="12" r="2.5" stroke="var(--accent)" stroke-width="2"/><path d="M6 8.5v7M8.3 7.2c4 .8 6.2 2.2 7.4 3.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      MR Pilot
+    </a>
+    <nav aria-label="Halaman">
+      <a class="navlink" href="/">Review MR</a>
+      <a class="navlink" href="/security">Keamanan</a>
+      <a class="navlink" href="/dora">DORA</a>
+      <a class="navlink" href="/daily">Daily task</a>
+      <a class="navlink" href="/delivery">Delivery tim</a>
+      <a class="navlink" href="/team" aria-current="page">Pantau Tim</a>
+    </nav>
+    <div class="status">
+      <button class="btn ghost sm" id="reload">Muat ulang</button>
+      <button class="icon-btn" id="theme" title="Ganti tema" aria-label="Ganti tema terang/gelap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+      <form method="post" action="/logout">
+        <button class="icon-btn" type="submit" title="Keluar" aria-label="Keluar dari dashboard">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero-line"><span class="hero-text" style="font-size:26px">Pantau Tim</span></div>
+  <p class="hero-sub" id="h-sub">Pekerjaan tim sudah sampai mana, dari <span id="prov">tracker</span> dan GitLab.</p>
+
+  <div class="filters">
+    <div class="seg" id="f-team" role="group" aria-label="Tim"></div>
+    <div class="seg" id="f-days" role="group" aria-label="Periode">
+      <button data-v="7" aria-pressed="false">7 hari</button><button data-v="30" aria-pressed="true">30 hari</button><button data-v="90" aria-pressed="false">90 hari</button>
+    </div>
+    <span class="muted" id="stamp" style="font-size:13px"></span>
+  </div>
+
+  <div id="msg"></div>
+  <div class="metrics six" id="metrics"></div>
+
+  <div class="panel">
+    <div class="panel-h"><h2>Alur status</h2><span class="muted" style="font-size:13px">Klik untuk menyaring daftar tiket</span></div>
+    <div class="panel-b"><div class="flow" id="flow"></div></div>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <div class="panel-h"><h2>Progres per orang</h2><span class="muted" style="font-size:13px">Klik nama untuk menyaring</span></div>
+    <div class="tscroll" id="people"></div>
+    <div class="panel-b" style="padding-top:0"><div class="legend" id="legend"></div></div>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <div class="panel-h"><h2>Daftar tiket</h2><span class="muted" style="font-size:13px" id="count"></span></div>
+    <div class="panel-b" style="padding-bottom:0"><div class="filters" style="margin:0"><input class="search" id="q" type="search" placeholder="Cari kode, judul, atau nama" aria-label="Cari tiket"><button class="btn ghost sm" id="clear">Hapus filter</button></div></div>
+    <div class="tscroll" id="items"></div>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <div class="panel-h"><h2>Cara menghitung</h2></div>
+    <div class="panel-b" style="font-size:13px;color:var(--ink-2)" id="how"></div>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+"use strict";
+const GROUPS = ["todo", "doing", "review", "qa", "done"];
+const GL = { todo: "To Do", doing: "Doing", review: "Review", qa: "QA", done: "Done" };
+const st = { team: store.get("mrp-team-team") || "", days: Number(store.get("mrp-team-days")) || 30, group: "", person: "", q: "", data: null };
+const safeUrl = u => /^https?:\/\//i.test(u || "") ? u : "#";
+
+function renderFilters(d) {
+  const teams = ["", ...(d.teams || [])];
+  if (!teams.includes(st.team)) st.team = "";
+  $("#f-team").innerHTML = teams.map(t => `<button data-v="${esc(t)}" aria-pressed="${t === st.team}">${t ? esc(t) : "Semua tim"}</button>`).join("");
+  $("#f-days").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.v) === st.days)));
+}
+
+function renderMetrics(s) {
+  const card = (t, v, u, d) => `<div class="metric"><div class="l"><span>${esc(t)}</span></div><div class="n">${esc(v)}<small>${esc(u || "")}</small></div><div class="d">${esc(d || "")}</div></div>`;
+  $("#metrics").innerHTML = [
+    card("Progres", s.progress, "%", `Sederhana (Done / total): ${s.progress_simple}%`),
+    card("Tiket aktif", s.active, "", `${s.total} tiket dalam cakupan`),
+    card("Sedang dikerjakan", s.doing, "", "status Doing"),
+    card("Review dan QA", s.review_qa, "", "menunggu orang lain"),
+    card("Terlambat", s.overdue, "", "lewat tanggal jatuh tempo"),
+    card("Selesai", s.done, "", `dalam ${st.days} hari terakhir`),
+  ].join("");
+}
+
+function renderFlow(cols) {
+  $("#flow").innerHTML = cols.map(c => `<button class="g-${c.group}" data-g="${c.group}" aria-pressed="${st.group === c.group}">
+    <div class="n">${fmt(c.count)}</div><div class="l">${esc(c.label)}</div></button>`).join("");
+}
+
+function stack(counts) {
+  const total = GROUPS.reduce((a, g) => a + (counts[g] || 0), 0);
+  if (!total) return `<div class="stack" aria-label="Tidak ada tiket"></div>`;
+  return `<div class="stack" role="img" aria-label="${GROUPS.map(g => `${GL[g]} ${counts[g] || 0}`).join(", ")}">` +
+    GROUPS.filter(g => counts[g]).map(g => `<i class="g-${g}" style="width:${counts[g] / total * 100}%" title="${GL[g]}: ${counts[g]}"></i>`).join("") + `</div>`;
+}
+
+function renderPeople(people) {
+  if (!people.length) { $("#people").innerHTML = `<div class="panel-b muted">Belum ada anggota.</div>`; return; }
+  $("#people").innerHTML = `<table><thead><tr><th>Nama</th><th>Tim</th><th>Progres</th><th class="num">Aktif</th><th class="num">MR terbuka</th><th class="num">Tertua (hari)</th><th class="num">Terlambat</th></tr></thead><tbody>` +
+    people.map(p => `<tr class="person" data-u="${esc(p.username)}" aria-selected="${st.person === p.username}">
+      <td><strong>${esc(p.name)}</strong> <span class="muted mono">@${esc(p.username)}</span></td><td>${esc(p.team)}</td>
+      <td>${stack(p.counts)}</td><td class="num">${p.active}</td><td class="num">${p.mr_open}</td>
+      <td class="num">${p.active ? p.oldest_days : "–"}</td><td class="num">${p.overdue ? `<span class="chip err">${p.overdue}</span>` : "0"}</td></tr>`).join("") + `</tbody></table>`;
+  $("#legend").innerHTML = GROUPS.map(g => `<span class="g-${g}">${GL[g]}</span>`).join("");
+}
+
+function renderItems(items) {
+  const q = st.q.trim().toLowerCase();
+  const rows = items.filter(i => (!st.group || i.group === st.group) && (!st.person || i.usernames.includes(st.person)) &&
+    (!q || (i.key + " " + i.title + " " + i.people.join(" ")).toLowerCase().includes(q)));
+  $("#count").textContent = `${rows.length} dari ${items.length} tiket`;
+  if (!rows.length) { $("#items").innerHTML = `<div class="panel-b muted">Tidak ada tiket yang cocok.</div>`; return; }
+  $("#items").innerHTML = `<table><thead><tr><th>Tiket</th><th>Judul</th><th>PIC</th><th>Status</th><th class="num">Umur (hari)</th><th>Jatuh tempo</th><th>Catatan</th></tr></thead><tbody>` +
+    rows.slice(0, 300).map(i => `<tr><td class="tkey"><a href="${esc(safeUrl(i.url))}" target="_blank" rel="noopener">${esc(i.key)}</a></td>
+      <td class="ttl">${esc(i.title)}</td><td>${esc(i.people.join(", "))}</td>
+      <td><span class="chip g-${i.group}" style="border-left:4px solid var(--gc)">${esc(i.state || GL[i.group])}</span></td>
+      <td class="num">${i.age_days ?? "–"}</td><td>${i.due ? shortDate(i.due.slice(0, 10)) : "–"}</td>
+      <td>${i.flags.map(f => `<span class="chip ${f === "hampir jatuh tempo" ? "wrn" : "err"}">${esc(f)}</span>`).join(" ")}</td></tr>`).join("") +
+    `</tbody></table>` + (rows.length > 300 ? `<div class="panel-b muted">Menampilkan 300 pertama. Persempit dengan filter di atas.</div>` : "");
+}
+
+function renderHow(d) {
+  const w = d.weights || {}, p = g => String(w[g] ?? 0).replace(".", ",");
+  $("#how").innerHTML = `<p style="margin:0 0 8px"><strong>Progres</strong> = rata-rata bobot status semua tiket dalam cakupan. Bobot saat ini: To Do ${p("todo")}, Doing ${p("doing")}, Review ${p("review")}, QA ${p("qa")}, Done ${p("done")} (ubah di <span class="mono">teamboard.weights</span> pada config).</p>
+    <p style="margin:0 0 8px"><strong>Cakupan</strong>: tiket milik anggota tim terdaftar yang masih terbuka, ditambah tiket Done dalam periode terpilih. Tiket Cancelled tidak dihitung.</p>
+    <p style="margin:0"><strong>Umur</strong> = hari sejak tiket terakhir diubah di tracker. <strong>Macet</strong> = Doing, Review, atau QA yang tidak berubah beberapa hari. <strong>MR terbuka</strong> = MR GitLab yang di-assign ke orang tersebut.</p>`;
+}
+
+function render() {
+  const d = st.data;
+  renderFilters(d);
+  $("#prov").textContent = d.label || "tracker";
+  $("#stamp").textContent = d.generated_at ? "Diperbarui " + ago(d.generated_at) : "";
+  const notes = [];
+  if (d.error) notes.push(`<div class="banner err" role="alert">${esc(d.error)}</div>`);
+  (d.notes || []).forEach(n => notes.push(`<div class="banner">${esc(n)}</div>`));
+  $("#msg").innerHTML = notes.join("");
+  if (d.error) { ["#metrics", "#flow", "#people", "#items"].forEach(s => $(s).innerHTML = ""); $("#count").textContent = ""; return; }
+  renderMetrics(d.summary);
+  renderFlow(d.columns);
+  renderPeople(d.people);
+  renderItems(d.items);
+  renderHow(d);
+}
+
+async function load(force) {
+  try {
+    st.data = await api(`/api/team?days=${st.days}` + (st.team ? "&team=" + encodeURIComponent(st.team) : ""));
+    render();
+  } catch (e) {
+    if (e.message !== "login") $("#msg").innerHTML = `<div class="banner err" role="alert">${esc(e.message)}</div>`;
+  }
+}
+
+$("#f-team").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.team = b.dataset.v; st.person = ""; store.set("mrp-team-team", st.team); load(); };
+$("#f-days").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.days = Number(b.dataset.v); store.set("mrp-team-days", st.days); load(); };
+$("#flow").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.group = st.group === b.dataset.g ? "" : b.dataset.g; render(); };
+$("#people").onclick = e => { const r = e.target.closest("tr.person"); if (!r) return; st.person = st.person === r.dataset.u ? "" : r.dataset.u; render(); };
+$("#q").oninput = e => { st.q = e.target.value; if (st.data && !st.data.error) renderItems(st.data.items); };
+$("#clear").onclick = () => { st.group = st.person = st.q = ""; $("#q").value = ""; render(); };
+$("#reload").onclick = () => load();
+initTheme(render);
+load();
+setInterval(load, 5 * 60 * 1000);
+</script>
+</body>
+</html>
