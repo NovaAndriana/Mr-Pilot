@@ -523,7 +523,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 return self._static("index.html", "text/html; charset=utf-8")
-            if u.path in ("/security", "/dora", "/delivery", "/daily"):
+            if u.path in ("/security", "/dora", "/delivery", "/daily", "/team"):
                 return self._static(u.path[1:] + ".html", "text/html; charset=utf-8")
             if u.path == "/static/app.css":
                 return self._static("app.css", "text/css; charset=utf-8")

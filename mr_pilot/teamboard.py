@@ -83,7 +83,7 @@ class TeamBoard:
         st = self.tracker.status()
         res = {"provider": st["provider"], "label": st["label"], "enabled": st["enabled"], "generated_at": now,
                "team": team or "", "teams": self.teams(), "days": days, "notes": [], "error": "",
-               "summary": {}, "columns": [], "people": [], "items": []}
+               "summary": {}, "columns": [], "people": [], "items": [], "weights": self.weights()}
         members = [m for m in self.delivery.team() if not team or (m.get("team") or "Lainnya") == team]
         if not st["enabled"]:
             res["error"] = ("Tracker belum aktif. Pilih Jira atau Plane di halaman Daily task, lalu isi "

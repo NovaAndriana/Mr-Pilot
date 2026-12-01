@@ -138,3 +138,24 @@ def test_config_weights_validated():
     c["teamboard"]["weights"]["qa"] = "banyak"
     with pytest.raises(ConfigError):
         validate(c)
+
+
+def test_dashboard_page_and_api():
+    from tests.test_quality import _req, _serve
+    from mr_pilot.store import Store
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["gitlab"]["token"] = ""
+    cfg["tracker"]["provider"] = "none"
+    srv, base = _serve(cfg, Store(":memory:"))
+    try:
+        code, body, _ = _req(base + "/team")
+        assert code == 200 and b"Pantau Tim" in body
+        code, body, _ = _req(base + "/api/team?days=30")
+        data = json.loads(body)
+        assert code == 200 and "dimatikan" in data["error"] and data["items"] == [], \
+            "tracker mati menjawab pesan yang jelas, bukan error 500"
+        assert _req(base + "/api/team?days=abc")[0] == 200
+        for page in ("/", "/security", "/dora", "/daily", "/delivery", "/team"):
+            assert b'href="/team"' in _req(base + page)[1], f"menu Pantau Tim ada di {page}"
+    finally:
+        srv.shutdown()
