@@ -57,8 +57,10 @@ def with_extras(item, **extra):
 
 
 def _ts(s):
+    """ISO time -> epoch. Jira sends '+0000' (no colon) which Python 3.10 cannot parse."""
     try:
-        return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+        t = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", str(s).replace("Z", "+00:00"))
+        return datetime.fromisoformat(t).timestamp()
     except Exception:
         return None
 
