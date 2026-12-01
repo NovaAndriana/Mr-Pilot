@@ -43,6 +43,19 @@ def state_group(name, category=""):
     return "todo"
 
 
+EXTRA_FIELDS = {"priority": "", "created": None, "done_at": None, "labels": [], "estimate": None, "parent": ""}
+
+
+def with_extras(item, **extra):
+    """Every normalised item carries the optional fields, so the dashboard never needs .get() guards."""
+    out = dict(item)
+    for k, default in EXTRA_FIELDS.items():
+        out[k] = extra.get(k, out.get(k, default))
+        if isinstance(default, list):
+            out[k] = list(out[k] or [])
+    return out
+
+
 def _ts(s):
     try:
         return datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
@@ -163,7 +176,7 @@ class Jira:
 
     def fetch(self, lookback_days=7, max_items=2000):
         flavor, headers = self._flavor(), self._headers()
-        fields = "summary,status,assignee,updated,duedate,project"
+        fields = "summary,status,assignee,updated,duedate,project,priority,labels,created,resolutiondate,timeoriginalestimate,parent"
         out, start, token = [], 0, None
         while len(out) < max_items:
             if flavor == "cloud":
@@ -196,10 +209,16 @@ class Jira:
         if a:
             people.append({"id": a.get("accountId") or a.get("key") or "", "username": a.get("name") or "",
                            "name": a.get("displayName") or "", "email": a.get("emailAddress") or ""})
-        return {"key": i.get("key"), "title": f.get("summary") or "", "state": st.get("name") or "",
-                "group": state_group(st.get("name"), {"new": "", "indeterminate": "started", "done": "done"}.get(cat, "")),
-                "people": people, "url": f"{self.url}/browse/{i.get('key')}", "updated": _ts(f.get("updated")),
-                "due": f.get("duedate") or "", "project": (f.get("project") or {}).get("name") or ""}
+        est = f.get("timeoriginalestimate")
+        return with_extras(
+            {"key": i.get("key"), "title": f.get("summary") or "", "state": st.get("name") or "",
+             "group": state_group(st.get("name"), {"new": "", "indeterminate": "started", "done": "done"}.get(cat, "")),
+             "people": people, "url": f"{self.url}/browse/{i.get('key')}", "updated": _ts(f.get("updated")),
+             "due": f.get("duedate") or "", "project": (f.get("project") or {}).get("name") or ""},
+            priority=(f.get("priority") or {}).get("name") or "", created=_ts(f.get("created")),
+            done_at=_ts(f.get("resolutiondate")), labels=[str(x) for x in (f.get("labels") or [])],
+            estimate=round(est / 3600, 1) if isinstance(est, (int, float)) else None,
+            parent=(f.get("parent") or {}).get("key") or "")
 
     def ping(self):
         data = _get(self.s, f"{self.url}/rest/api/{'3' if self._flavor() == 'cloud' else '2'}/myself",
@@ -300,10 +319,15 @@ class Plane:
                 if group in ("done", "cancelled") and upd and upd < cutoff:
                     continue
                 key = f"{ident}-{w.get('sequence_id')}"
-                out.append({"key": key, "title": w.get("name") or "", "state": st.get("name") or "", "group": group,
-                            "people": [self._person(a) for a in (w.get("assignees") or w.get("assignee_ids") or [])],
-                            "url": f"{self.web}/{self.ws}/browse/{key}/", "updated": upd,
-                            "due": w.get("target_date") or "", "project": p.get("name") or ident})
+                est = w.get("estimate_point")
+                out.append(with_extras(
+                    {"key": key, "title": w.get("name") or "", "state": st.get("name") or "", "group": group,
+                     "people": [self._person(a) for a in (w.get("assignees") or w.get("assignee_ids") or [])],
+                     "url": f"{self.web}/{self.ws}/browse/{key}/", "updated": upd,
+                     "due": w.get("target_date") or "", "project": p.get("name") or ident},
+                    priority="" if w.get("priority") in (None, "none") else str(w.get("priority")),
+                    created=_ts(w.get("created_at")), done_at=_ts(w.get("completed_at")),
+                    estimate=float(est) if isinstance(est, (int, float)) else None))
                 if len(out) >= max_items:
                     return out
         return out
@@ -380,7 +404,22 @@ class Tracker:
             return [dict(i) for i in hit[1]]
         items = impl.fetch(int(self.cfg.get("lookback_days") or 7))
         self._cache[cur] = (time.time(), items)
+        self.record(cur, items)
         return [dict(i) for i in items]
+
+    def record(self, provider, items):
+        """Keep one row per ticket per day, so the team board can tell how long a ticket sat in a status."""
+        try:
+            self.store.save_tracker_snapshot(time.strftime("%Y-%m-%d"), provider, items)
+        except Exception:
+            log.exception("snapshot tracker gagal")
+
+    def snapshot_today(self):
+        """Daily job (main loop): make sure today has a snapshot even if nobody opened the dashboard."""
+        cur = self.provider()
+        if cur == "none" or self.store.tracker_snapshot_exists(time.strftime("%Y-%m-%d"), cur):
+            return 0
+        return len(self.items(force=True))
 
     def team_items(self, members, force=False):
         """[(item, [members])] for items assigned to someone on the team."""
