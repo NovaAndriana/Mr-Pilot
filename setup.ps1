@@ -9,7 +9,7 @@ MR Pilot - instal & kelola dengan Docker Desktop (Windows).
   setup.bat reset [-All] [-Yes] hapus riwayat MR, aktivitas & log (token/.env, config, standar tetap)
   setup.bat trust-cert [-Url https://...]  percayai sertifikat SSL GitLab kantor (error CERTIFICATE_VERIFY_FAILED)
 
-Opsi: -Server  -Port 8787  -WithClaudeCode  -WithOllama  -OllamaModel qwen2.5-coder:14b  -Yes
+Opsi: -Server  -Port 8787  -WithClaudeCode  -WithOllama  -OllamaModel qwen2.5-coder:14b  -Yes  -NonInteractive
 #>
 param(
   [Parameter(Position = 0)]
@@ -22,11 +22,13 @@ param(
   [switch]$WithOllama,
   [string]$OllamaModel = "",
   [switch]$Yes,
+  [switch]$NonInteractive,
   [switch]$Reset,
   [switch]$All,
   [string]$Url = ""
 )
 $ErrorActionPreference = "Stop"
+if ($NonInteractive) { $Yes = $true }
 Set-Location -Path $PSScriptRoot
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -102,6 +104,19 @@ function Ensure-Docker {
   if ((Invoke-DockerQuiet compose version) -ne 0) { Write-Host "'docker compose' tidak tersedia. Update Docker Desktop." -ForegroundColor Red; exit 1 }
 }
 function DC { & docker compose @args; if ($LASTEXITCODE -ne 0) { throw "docker compose $($args -join ' ') gagal ($LASTEXITCODE)" } }
+function Fetch-Image {
+  # Ambil image siap pakai dari registry (MRP_IMAGE di .env). Jika tidak bisa (paket belum publik, offline,
+  # tidak ada untuk arsitektur CPU ini), build dari source supaya instalasi tetap jalan.
+  $img = Get-Kv "MRP_IMAGE"
+  if ($img -and $img -ne "mr-pilot:local") {
+    Say "Mengambil image $img"
+    if ((Invoke-DockerQuiet compose pull mr-pilot) -eq 0) { return }
+    Say "Image tidak bisa diambil (belum publik, offline, atau tidak ada untuk CPU ini): build dari source"
+  } else {
+    Say "Build image (beberapa menit pertama kali)"
+  }
+  DC build
+}
 
 function Export-TrustedChain([string]$url) {
   # Ambil rantai sertifikat server SEPERTI DIPERCAYA WINDOWS (trust store Windows + unduh intermediate),
@@ -192,7 +207,7 @@ switch ($Command) {
     Repair-EnvFile
     Say "Konfigurasi Docker"
     $flags = $Server -or $Local -or $Port -or $WithClaudeCode -or $WithOllama
-    if (-not (Test-Path .env) -or $flags -or -not (Get-Kv "MRP_PORT")) {
+    if (-not (Test-Path .env) -or $flags -or -not (Get-Kv "MRP_BIND")) {
       $bind = if ($Server) { "0.0.0.0" } elseif ($Local) { "127.0.0.1" } elseif (AskYN "Dashboard bisa dibuka dari komputer lain di jaringan (mode server)?" $false) { "0.0.0.0" } else { "127.0.0.1" }
       $claude = if ($WithClaudeCode) { $true } else { AskYN "Pasang CLI Claude Code di container (pakai langganan Claude)?" $false }
       $ollama = if ($WithOllama) { $true } else { AskYN "Jalankan AI lokal Ollama di Docker juga?" $false }
@@ -207,10 +222,9 @@ switch ($Command) {
     }
     New-Item -ItemType Directory -Force -Path "data\home" | Out-Null
     Sync-ClaudeCodeBuild
-    Say "Build image (beberapa menit pertama kali)"
-    DC build
+    Fetch-Image
     Say "Wizard konfigurasi"
-    DC run --rm mr-pilot setup
+    if ($NonInteractive) { DC run --rm -T mr-pilot setup --non-interactive } else { DC run --rm mr-pilot setup }
     Say "Menjalankan"
     DC up -d
     if ((Get-Kv "COMPOSE_PROFILES") -eq "local-ai") {
@@ -225,8 +239,8 @@ switch ($Command) {
     Ensure-Docker
     if (Test-Path .git) { Say "git pull"; git pull --ff-only }
     Sync-ClaudeCodeBuild
-    Say "Build & restart"
-    DC build; DC up -d --remove-orphans; Wait-Healthy; Summary
+    Fetch-Image
+    DC up -d --remove-orphans; Wait-Healthy; Summary
   }
   "ci" {
     Ensure-Docker

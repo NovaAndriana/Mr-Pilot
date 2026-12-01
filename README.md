@@ -29,11 +29,20 @@ MR baru (Anda Reviewer / Assignee) ─► review otomatis ─► kartu di Telegr
 
 ### Instalasi satu perintah
 
-macOS, Linux, dan WSL (Windows: pakai `setup.bat` di tabel bawah; `install.ps1` menyusul). Satu baris di terminal:
+**macOS, Linux, dan WSL** - satu baris di terminal:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/NovaAndriana/Mr-Pilot/main/install.sh | bash
 ```
+
+**Windows** - satu baris di PowerShell (Windows PowerShell 5.1 atau PowerShell 7; tidak perlu "Run as administrator", izin admin diminta sendiri saat Docker Desktop dipasang):
+
+```powershell
+irm https://raw.githubusercontent.com/NovaAndriana/Mr-Pilot/main/install.ps1 | iex
+```
+
+Dengan opsi (pipe ke `iex` tidak bisa membawa parameter, jadi bungkus sebagai scriptblock): `& ([scriptblock]::Create((irm https://raw.githubusercontent.com/NovaAndriana/Mr-Pilot/main/install.ps1))) -Server -Port 8787`. Opsi: `-Dir`, `-Ref v1.2.0`, `-NoImage`, `-NoOpen`, `-Yes`, `-Uninstall [-Purge]`, ditambah opsi `setup.ps1` (`-Server`, `-Local`, `-Port`, `-WithClaudeCode`, `-WithOllama`). Hapus: `& $HOME\mr-pilot\install.ps1 -Uninstall`.
+Di Windows, Docker Desktop yang baru dipasang kadang meminta mengaktifkan WSL 2, menyetujui syarat penggunaan, atau restart. Installer berhenti dengan pesan yang jelas; setelah itu cukup jalankan baris yang sama lagi (aman diulang, tidak mengunduh ulang data Anda).
 
 Yang terjadi: Docker dipasang jika belum ada (Linux lewat skrip resmi Docker, macOS lewat Homebrew), MR Pilot diunduh ke `~/mr-pilot`, image siap pakai diambil dari GHCR (jika tidak bisa, otomatis build dari source), wizard konfigurasi berjalan, MR Pilot menyala, dan dashboard terbuka di browser.
 
