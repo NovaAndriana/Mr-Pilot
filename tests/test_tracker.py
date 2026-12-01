@@ -323,3 +323,10 @@ def test_snapshot_today_pulls_when_day_has_none():
     assert t.snapshot_today() == 1 and store.tracker_snapshot_exists(date.today().isoformat(), "jira")
     off = Tracker(cfg(provider="none"), Store(":memory:"), s)
     assert off.snapshot_today() == 0
+
+
+def test_ts_parses_jira_offsets_without_colon():
+    from mr_pilot.tracker import _ts
+    assert _ts("2026-11-01T08:00:00.000+0000") == _ts("2026-11-01T08:00:00+00:00") == _ts("2026-11-01T08:00:00Z")
+    assert _ts("2026-11-01T15:00:00.000+0700") == _ts("2026-11-01T08:00:00Z")
+    assert _ts("bukan tanggal") is None and _ts(None) is None
