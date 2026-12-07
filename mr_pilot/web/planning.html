@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planning · MR Pilot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .metrics.six { grid-template-columns:repeat(6, minmax(0,1fr)); }
+  @media (max-width: 1100px) { .metrics.six { grid-template-columns:repeat(3, minmax(0,1fr)); } }
+  @media (max-width: 560px) { .metrics.six { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+  .g-todo { --gc:var(--infofill); } .g-doing { --gc:var(--s1); } .g-review { --gc:var(--warnfill); }
+  .g-qa { --gc:var(--s2); } .g-done { --gc:var(--add); }
+  .flow { display:grid; grid-template-columns:repeat(5, minmax(0,1fr)); gap:10px; }
+  .flow button { text-align:left; background:var(--surface-2); border:1px solid var(--line); border-radius:10px; padding:12px 14px;
+    cursor:pointer; color:var(--ink); border-top:4px solid var(--gc); font:inherit; }
+  .flow button[aria-pressed="true"] { background:var(--accent-soft); border-color:var(--accent); border-top-color:var(--gc); }
+  .flow .n { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.1; }
+  .flow .l { font-size:13px; color:var(--ink-2); }
+  @media (max-width: 700px) { .flow { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+  .stack { display:flex; height:10px; border-radius:5px; overflow:hidden; background:var(--surface-2); box-shadow:inset 0 0 0 1px var(--line); min-width:140px; }
+  .stack i { display:block; background:var(--gc); }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12px; color:var(--ink-2); margin-top:12px; }
+  .legend span::before { content:""; display:inline-block; width:10px; height:10px; border-radius:3px; background:var(--gc); margin-right:6px; vertical-align:-1px; }
+  .person { cursor:pointer; } .person:hover td { background:var(--surface-2); }
+  .person[aria-selected="true"] td { background:var(--accent-soft); }
+  .banner { border:1px solid var(--line); background:var(--warn-soft); color:var(--warn); border-radius:10px; padding:12px 16px; margin:0 0 18px; }
+  .banner.err { background:var(--del-soft); color:var(--del); }
+  .tkey { font-family:var(--mono); white-space:nowrap; }
+  .ttl { min-width:240px; }
+  input.search { padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--ink); font:inherit; min-width:280px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap bar">
+    <a class="brand" href="/" style="text-decoration:none">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="6" cy="6" r="2.5" stroke="currentColor" stroke-width="2"/><circle cx="6" cy="18" r="2.5" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="12" r="2.5" stroke="var(--accent)" stroke-width="2"/><path d="M6 8.5v7M8.3 7.2c4 .8 6.2 2.2 7.4 3.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      MR Pilot
+    </a>
+    <nav aria-label="Halaman">
+      <a class="navlink" href="/">Review MR</a>
+      <a class="navlink" href="/security">Keamanan</a>
+      <a class="navlink" href="/dora">DORA</a>
+      <a class="navlink" href="/daily">Daily task</a>
+      <a class="navlink" href="/delivery">Delivery tim</a>
+      <a class="navlink" href="/team">Pantau Tim</a>
+      <a class="navlink" href="/sprint">Sprint</a>
+      <a class="navlink" href="/planning" aria-current="page">Planning</a>
+    </nav>
+    <div class="status">
+      <button class="btn ghost sm" id="reload">Muat ulang</button>
+      <button class="icon-btn" id="theme" title="Ganti tema" aria-label="Ganti tema terang/gelap">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+      </button>
+      <form method="post" action="/logout">
+        <button class="icon-btn" type="submit" title="Keluar" aria-label="Keluar dari dashboard">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero-line"><span class="hero-text" style="font-size:26px">Planning</span></div>
+  <p class="hero-sub">Menyusun isi sprint berikutnya dari <span id="prov">Plane</span>: sisa sprint berjalan, kandidat dari backlog, dan beban per orang. Susunan di halaman ini hanya hitungan di layar dan tersimpan di browser ini. Tidak ada yang ditulis ke Plane.</p>
+
+  <div class="filters">
+    <div class="seg" id="f-project" role="group" aria-label="Project"></div>
+    <span class="muted" id="stamp" style="font-size:13px"></span>
+  </div>
+
+  <div id="msg"></div>
+  <div id="view" hidden>
+    <div class="metrics six" id="metrics"></div>
+
+    <div class="panel" style="margin-bottom:24px">
+      <div class="panel-h"><h2>Beban per orang</h2><span class="muted" style="font-size:13px" id="cap-note"></span></div>
+      <div class="tscroll" id="cap"></div>
+    </div>
+
+    <div class="grid2" style="align-items:start">
+      <div class="panel">
+        <div class="panel-h"><h2>Kandidat dari backlog</h2><span class="muted" style="font-size:13px" id="cand-count"></span></div>
+        <div class="panel-b" style="padding-bottom:0"><div class="filters" style="margin:0"><input class="search" id="q" type="search" placeholder="Cari kode, judul, atau nama" aria-label="Cari kandidat"></div></div>
+        <div class="tscroll" id="cands"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-h"><h2>Usulan isi sprint</h2><span class="muted" style="font-size:13px" id="prop-count"></span></div>
+        <div class="panel-b" style="padding-bottom:0;display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" id="copy">Salin daftar usulan</button><button class="btn ghost sm" id="reset">Kosongkan pilihan</button></div>
+        <div class="tscroll" id="prop"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-top:24px">
+    <div class="panel-h"><h2>Cara menghitung</h2></div>
+    <div class="panel-b" style="font-size:13px;color:var(--ink-2)" id="how"></div>
+  </div>
+</main>
+
+<script src="/static/common.js"></script>
+<script>
+"use strict";
+const st = { project: store.get("mrp-plan-project") || "", add: new Set(), drop: new Set(), q: "", data: null };
+const safeUrl = u => /^https?:\/\//i.test(u || "") ? u : "#";
+const PR = { urgent: "Urgent", high: "Tinggi", medium: "Sedang", low: "Rendah" };
+const WARN_PLAIN = new Set(["tanpa estimasi"]);
+
+function proj() { const l = (st.data.projects || []); return l.find(p => p.project.id === st.project) || l[0] || null; }
+const skey = p => `mrp-plan-${p.project.id}-${(p.window || {}).start || ""}`;
+
+function loadSel(p) {
+  st.add = new Set(); st.drop = new Set();
+  try {
+    const s = JSON.parse(store.get(skey(p)) || "{}");
+    const cand = new Set(p.candidates.map(r => r.key)), carry = new Set(p.carry.map(r => r.key));
+    (s.add || []).filter(k => cand.has(k)).forEach(k => st.add.add(k));
+    (s.drop || []).filter(k => carry.has(k)).forEach(k => st.drop.add(k));
+  } catch (e) { /* simpanan rusak: abaikan */ }
+}
+function saveSel(p) { store.set(skey(p), JSON.stringify({ add: [...st.add], drop: [...st.drop] })); }
+
+function proposal(p) {
+  const keep = p.carry.filter(r => !st.drop.has(r.key));
+  const added = p.candidates.filter(r => st.add.has(r.key));
+  return { planned: p.planned, keep, added, all: [...p.planned, ...keep, ...added] };
+}
+
+function warnChips(w) { return (w || []).map(x => `<span class="chip${WARN_PLAIN.has(x) ? "" : " wrn"}">${esc(x)}</span>`).join(" "); }
+
+function renderPicker() {
+  const l = st.data.projects || [], cur = proj();
+  $("#f-project").hidden = l.length < 2;
+  $("#f-project").innerHTML = l.map(p => `<button data-v="${esc(p.project.id)}" aria-pressed="${cur && p.project.id === cur.project.id}">${esc(p.project.name)}</button>`).join("");
+}
+
+function renderMetrics(p) {
+  const card = (t, v, u, d) => `<div class="metric"><div class="l"><span>${esc(t)}</span></div><div class="n">${esc(v)}<small>${esc(u || "")}</small></div><div class="d">${esc(d || "")}</div></div>`;
+  const w = p.window, pr = proposal(p);
+  const warn = pr.all.filter(r => r.warnings.some(x => !WARN_PLAIN.has(x))).length;
+  $("#metrics").innerHTML = [
+    card("Sprint yang direncanakan", w.name.replace(" (belum dibuat di Plane)", ""), "", `${shortDate(w.start)} s/d ${shortDate(w.end)}; ${w.work_days} hari kerja` + (w.estimated ? " (perkiraan)" : "")),
+    card("Sudah di Plane", pr.planned.length, "", w.exists ? "tiket di sprint ini" : "belum ada, sprint belum dibuat"),
+    card("Sisa sprint berjalan", pr.keep.length, ` / ${p.carry.length}`, p.current ? `dari ${p.current.name}` : "tidak ada sprint berjalan"),
+    card("Ditambah dari backlog", pr.added.length, "", `${p.candidates_total} kandidat tersedia`),
+    card("Total usulan", pr.all.length, "", "tiket"),
+    card("Perlu dicek", warn, "", "tanpa PIC, terlalu besar, atau jatuh tempo lebih awal"),
+  ].join("");
+}
+
+function loads(p) {
+  const out = {};
+  proposal(p).all.forEach(r => (r.people.length ? r.people : ["Tanpa PIC"]).forEach(n => { out[n] = (out[n] || 0) + 1; }));
+  return out;
+}
+
+function renderCapacity(p) {
+  const ld = loads(p), caps = Object.fromEntries(p.capacity.map(c => [c.name, c]));
+  const names = [...new Set([...Object.keys(caps), ...Object.keys(ld)])].sort((a, b) => (ld[b] || 0) - (ld[a] || 0) || a.localeCompare(b));
+  const unknown = names.filter(n => n !== "Tanpa PIC" && !(caps[n] && caps[n].capacity != null));
+  $("#cap-note").textContent = p.velocity_cycles ? `Kapasitas dari rata-rata ${p.velocity_cycles} sprint terakhir, kecuali diisi manual` : "Belum ada riwayat sprint selesai";
+  if (!names.length) { $("#cap").innerHTML = `<div class="panel-b muted">Belum ada tiket di usulan.</div>`; return; }
+  $("#cap").innerHTML = `<table><thead><tr><th>Nama</th><th class="num">Tiket di usulan</th><th class="num">Kapasitas</th><th>Pemakaian</th><th>Catatan</th></tr></thead><tbody>` + names.map(n => {
+    const c = caps[n], cap = c ? c.capacity : null, l = ld[n] || 0;
+    const pc = cap ? Math.round(l / cap * 100) : null;
+    const bar = pc == null ? "–" : `<div class="stack" style="max-width:160px" role="img" aria-label="${pc}%"><i style="width:${Math.min(100, pc)}%;background:${pc > 100 ? "var(--del)" : "var(--accent)"}"></i></div>`;
+    const note = [];
+    if (pc != null && pc > 100) note.push(`<span class="chip err">lebih ${l - cap} dari kapasitas</span>`);
+    if (c && c.days_off) note.push(`libur ${c.days_off} hari`);
+    if (c && c.source === "config") note.push("kapasitas dari config");
+    if (n !== "Tanpa PIC" && cap == null) note.push("kapasitas belum diketahui");
+    if (n === "Tanpa PIC") note.push("belum ada PIC");
+    return `<tr><td><strong>${esc(n)}</strong></td><td class="num">${l}</td><td class="num">${cap == null ? "–" : cap}</td><td>${bar}${pc == null ? "" : " " + pc + "%"}</td><td>${note.join(" ")}</td></tr>`;
+  }).join("") + `</tbody></table>` + (unknown.length ? `<div class="panel-b muted" style="font-size:12.5px">Kapasitas ${unknown.map(esc).join(", ")} belum diketahui (belum ada riwayat sprint selesai). Isi manual di <span class="mono">tracker.plane.cycles.capacity</span>, misalnya <span class="mono">{"Nama": 6}</span>.</div>` : "");
+}
+
+// Satu sel per tiket: judul, lalu baris kecil PIC, prioritas, jatuh tempo, peringatan (muat di kolom yang sempit)
+const ticketCell = r => {
+  const bits = [esc(r.people.join(", ") || "tanpa PIC"), r.priority ? esc(PR[r.priority] || r.priority) : "", r.due ? "jatuh tempo " + shortDate(r.due) : "", r.origin ? "dari " + esc(r.origin) : ""].filter(Boolean);
+  return `<td class="tkey"><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.key)}</a></td>
+    <td class="ttl">${esc(r.title)}<div class="muted" style="font-size:12px;margin-top:2px">${bits.join(" · ")}</div><div style="margin-top:4px">${warnChips(r.warnings)}</div></td>`;
+};
+
+function renderCands(p) {
+  const q = st.q.trim().toLowerCase();
+  const rows = p.candidates.filter(r => !st.add.has(r.key) && (!q || (r.key + " " + r.title + " " + r.people.join(" ")).toLowerCase().includes(q)));
+  $("#cand-count").textContent = `${rows.length} ditampilkan dari ${p.candidates_total}` + (p.candidates_total > p.candidates.length ? ` (${p.candidates.length} teratas)` : "");
+  if (!rows.length) { $("#cands").innerHTML = `<div class="panel-b muted">Tidak ada kandidat yang cocok.</div>`; return; }
+  $("#cands").innerHTML = `<table><thead><tr><th>Tiket</th><th>Judul</th><th></th></tr></thead><tbody>` +
+    rows.slice(0, 100).map(r => `<tr>${ticketCell(r)}<td><button class="btn sm" data-add="${esc(r.key)}">Tambah</button></td></tr>`).join("") + `</tbody></table>` +
+    (rows.length > 100 ? `<div class="panel-b muted" style="font-size:12.5px">Menampilkan 100 pertama. Persempit dengan pencarian.</div>` : "");
+}
+
+function renderProp(p) {
+  const pr = proposal(p);
+  $("#prop-count").textContent = `${pr.all.length} tiket`;
+  const sect = (title, hint, list, btn) => list.length ? `<tr class="sec"><td colspan="3"><strong>${esc(title)}</strong> <span class="muted">${esc(hint)}</span></td></tr>` +
+    list.map(r => `<tr>${ticketCell(r)}<td>${btn ? `<button class="btn ghost sm" data-${btn[0]}="${esc(r.key)}">${btn[1]}</button>` : ""}</td></tr>`).join("") : "";
+  const dropped = p.carry.filter(r => st.drop.has(r.key));
+  const html = sect("Sudah di Plane", `sudah ada di ${p.window.name}`, pr.planned, null) +
+    sect("Sisa sprint berjalan", "ikut otomatis, bisa dikeluarkan", pr.keep, ["drop", "Keluarkan"]) +
+    sect("Ditambah dari backlog", "pilihanmu", pr.added, ["rm", "Batal"]) +
+    sect("Sisa sprint yang dikeluarkan", "tidak ikut usulan", dropped, ["undrop", "Masukkan lagi"]);
+  $("#prop").innerHTML = html ? `<table><thead><tr><th>Tiket</th><th>Judul</th><th></th></tr></thead><tbody>${html}</tbody></table>` : `<div class="panel-b muted">Belum ada tiket di usulan.</div>`;
+}
+
+function renderHow(p) {
+  const w = p ? p.window : null;
+  $("#how").innerHTML = `<p style="margin:0 0 8px"><strong>Kandidat</strong> = tiket yang belum selesai dan tidak ada di sprint berjalan maupun sprint berikutnya, urut prioritas, lalu jatuh tempo terdekat, lalu yang paling lama tidak disentuh. Tiket yang tadinya di sprint yang sudah selesai ditandai asalnya (bila ada snapshot).</p>
+    <p style="margin:0 0 8px"><strong>Sisa sprint berjalan</strong> = tiket yang belum Done dan belum Cancelled di sprint sekarang. Ikut usulan secara otomatis; keluarkan yang tidak mau dibawa.</p>
+    <p style="margin:0 0 8px"><strong>Kapasitas</strong> dihitung dalam jumlah tiket: angka manual dari config bila ada, kalau tidak rata-rata tiket Done per orang di 3 sprint selesai terakhir, dikurangi hari libur (<span class="mono">days_off</span>) secara proporsional terhadap hari kerja sprint. Tiket dihitung ke assignee saat ini. Tanpa dasar, kapasitas dikosongkan, tidak ditebak. Estimasi Plane belum dipakai untuk kapasitas.</p>
+    <p style="margin:0 0 8px"><strong>Peringatan</strong>: tanpa PIC, tanpa estimasi, terlalu besar (hanya bila <span class="mono">max_estimate</span> diisi), dan jatuh tempo sebelum sprint dimulai. Ketergantungan antar tiket belum dibaca karena endpoint relasinya belum diperiksa.</p>
+    <p style="margin:0"><strong>Penting</strong>: susunan ini tidak dikirim ke Plane. Tombol Tambah dan Keluarkan hanya mengubah hitungan di layar ini (tersimpan di browser ini saja).${w && w.estimated ? " Sprint berikutnya belum dibuat di Plane, jadi tanggalnya perkiraan: hari kerja pertama setelah sprint berjalan, dengan panjang yang sama." : ""}</p>`;
+}
+
+function render() {
+  const d = st.data, notes = [];
+  $("#prov").textContent = d.label || "Plane";
+  $("#stamp").textContent = d.generated_at ? "Diperbarui " + ago(d.generated_at) : "";
+  if (d.error) notes.push(`<div class="banner err" role="alert">${esc(d.error)}</div>`);
+  (d.notes || []).forEach(n => notes.push(`<div class="banner">${esc(n)}</div>`));
+  const p = d.error ? null : proj();
+  if (p) { st.project = p.project.id; (p.notes || []).forEach(n => notes.push(`<div class="banner">${esc(n)}</div>`)); if (p.message) notes.push(`<div class="banner">${esc(p.message)}</div>`); }
+  if (p && p.window && p.window.estimated) notes.push(`<div class="banner">Sprint berikutnya belum dibuat di Plane. Tanggalnya perkiraan (${shortDate(p.window.start)} s/d ${shortDate(p.window.end)}).</div>`);
+  $("#msg").innerHTML = notes.join("");
+  renderPicker();
+  const ok = !!(p && p.window);
+  $("#view").hidden = !ok;
+  renderHow(p);
+  if (!ok) return;
+  renderMetrics(p); renderCapacity(p); renderCands(p); renderProp(p);
+}
+
+async function load(force) {
+  try {
+    st.data = await api("/api/sprint/plan" + (force ? "?refresh=1" : ""));
+    const p = st.data.error ? null : proj();
+    if (p && p.window) loadSel(p);
+    render();
+  } catch (e) { if (e.message !== "login") $("#msg").innerHTML = `<div class="banner err" role="alert">${esc(e.message)}</div>`; }
+}
+function change(fn) { const p = proj(); fn(p); saveSel(p); render(); }
+
+$("#f-project").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.project = b.dataset.v; store.set("mrp-plan-project", st.project); const p = proj(); loadSel(p); render(); };
+$("#cands").onclick = e => { const b = e.target.closest("[data-add]"); if (b) change(() => st.add.add(b.dataset.add)); };
+$("#prop").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.drop) change(() => st.drop.add(b.dataset.drop));
+  else if (b.dataset.undrop) change(() => st.drop.delete(b.dataset.undrop));
+  else if (b.dataset.rm) change(() => st.add.delete(b.dataset.rm));
+};
+$("#q").oninput = e => { st.q = e.target.value; const p = proj(); if (p && p.window) renderCands(p); };
+$("#reset").onclick = () => change(() => { st.add.clear(); st.drop.clear(); });
+$("#copy").onclick = async () => {
+  const p = proj(); if (!p) return;
+  const txt = `${p.window.name} (${p.window.start} s/d ${p.window.end})\n` + proposal(p).all.map(r => `${r.key} ${r.title}${r.people.length ? " (" + r.people.join(", ") + ")" : ""}`).join("\n");
+  try { await navigator.clipboard.writeText(txt); $("#copy").textContent = "Tersalin"; } catch (e) { $("#copy").textContent = "Gagal menyalin"; }
+  setTimeout(() => { $("#copy").textContent = "Salin daftar usulan"; }, 2000);
+};
+$("#reload").onclick = () => load(true);
+initTheme(render);
+load();
+setInterval(() => load(), 5 * 60 * 1000);
+</script>
+</body>
+</html>

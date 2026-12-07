@@ -90,7 +90,8 @@ DEFAULTS = {
         "jira": {"url": "", "flavor": "auto", "auth": "auto", "email": "", "token": "", "projects": [],
                  "jql": "", "verify_ssl": True},
         "plane": {"url": "", "web_url": "", "workspace": "", "api_key": "", "projects": [], "verify_ssl": True,
-                  "cycles": {"enabled": True, "history": 5, "view": ""}},   # sprint (Cycles): jumlah cycle riwayat, filter cycle_view
+                  "cycles": {"enabled": True, "history": 5, "view": "", "capacity": {}, "days_off": {},
+                             "max_estimate": 0}},   # sprint (Cycles): jumlah cycle riwayat, filter cycle_view
     },
     "teamboard": {                   # halaman Pantau Tim
         "weights": {"todo": 0.0, "doing": 0.5, "review": 0.8, "qa": 0.9, "done": 1.0},   # bobot progres per status
@@ -406,6 +407,23 @@ def validate(cfg):
     except (TypeError, ValueError):
         raise ConfigError("tracker.plane.cycles.history harus angka 1 sampai 12") from None
     pc["view"] = str(pc.get("view") or "").strip().lower()
+    for fld in ("capacity", "days_off"):
+        raw = pc.get(fld)
+        raw = raw if isinstance(raw, dict) else {}
+        clean = {}
+        for k, v in raw.items():
+            try:
+                n = float(v)
+                if n < 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise ConfigError(f"tracker.plane.cycles.{fld}: nilai untuk '{k}' harus angka 0 atau lebih") from None
+            clean[str(k).strip()] = int(n) if n == int(n) else n
+        pc[fld] = clean
+    try:
+        pc["max_estimate"] = max(0.0, float(pc.get("max_estimate") or 0))
+    except (TypeError, ValueError):
+        raise ConfigError("tracker.plane.cycles.max_estimate harus angka 0 atau lebih") from None
     tk["plane"]["cycles"] = pc
     if str(tk["jira"].get("flavor") or "auto").lower() not in ("auto", "server", "cloud"):
         raise ConfigError("tracker.jira.flavor harus auto | server | cloud")

@@ -176,6 +176,7 @@ class SprintBoard:
         self.cfg, self.store, self.tracker = cfg, store, tracker
         self._lock = threading.Lock()
         self._cache = None        # (waktu, data)
+        self.raw = None           # hasil overview terakhir (cycle lengkap), dipakai halaman Planning
 
     def weights(self):
         w = dict((self.cfg.get("teamboard") or {}).get("weights") or {})
@@ -211,6 +212,7 @@ class SprintBoard:
         except TrackerError as ex:
             res["error"] = str(ex)
             return res
+        self.raw = ov
         today = cy.today_for("")
         res["today"] = today
         for msg in ov["errors"]:
