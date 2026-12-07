@@ -78,6 +78,13 @@ class Store:
                 day TEXT, provider TEXT, key TEXT, state TEXT, grp TEXT, assignee TEXT, updated REAL,
                 PRIMARY KEY(day, provider, key));
             CREATE INDEX IF NOT EXISTS ix_tsnap_key ON tracker_snapshots(provider, key, day);
+            CREATE TABLE IF NOT EXISTS cycle_snapshots(
+                day TEXT, project_id TEXT, cycle_id TEXT, name TEXT, start TEXT, end TEXT, status TEXT,
+                total INTEGER, done INTEGER, cancelled INTEGER, started INTEGER, unstarted INTEGER, backlog INTEGER,
+                final INTEGER DEFAULT 0, PRIMARY KEY(day, project_id, cycle_id));
+            CREATE INDEX IF NOT EXISTS ix_csnap_cycle ON cycle_snapshots(cycle_id, day);
+            CREATE TABLE IF NOT EXISTS cycle_membership(
+                day TEXT, cycle_id TEXT, key TEXT, grp TEXT, estimate REAL, PRIMARY KEY(day, cycle_id, key));
             CREATE TABLE IF NOT EXISTS dora_incidents(
                 key TEXT PRIMARY KEY, project_id INTEGER, project TEXT, title TEXT, created_at REAL,
                 closed_at REAL, web_url TEXT);
@@ -171,6 +178,45 @@ class Store:
                 out.setdefault(r[0], []).append((r[1], r[2], r[3]))
         return out
 
+    # ---------------------------------------------------------- cycle (sprint) snapshots
+    def save_cycle_snapshot(self, day, row, members=None):
+        """One row per cycle per day (the last run of the day wins) + which tickets were in it."""
+        c = row.get("counts") or {}
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO cycle_snapshots VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                            (day, str(row["project_id"]), str(row["id"]), row.get("name") or "", row.get("start") or "",
+                             row.get("end") or "", row.get("status") or "", c.get("total"), c.get("done"),
+                             c.get("cancelled"), c.get("started"), c.get("unstarted"), c.get("backlog"),
+                             1 if row.get("final") else 0))
+            if members is not None:
+                self.db.execute("DELETE FROM cycle_membership WHERE day=? AND cycle_id=?", (day, str(row["id"])))
+                self.db.executemany("INSERT OR REPLACE INTO cycle_membership VALUES(?,?,?,?,?)",
+                                    [(day, str(row["id"]), m["key"], m.get("group") or "", m.get("estimate"))
+                                     for m in members if m.get("key")])
+            self.db.commit()
+
+    def cycle_final_exists(self, cycle_id):
+        with self.lock:
+            return self.db.execute("SELECT 1 FROM cycle_snapshots WHERE cycle_id=? AND final=1 LIMIT 1",
+                                   (str(cycle_id),)).fetchone() is not None
+
+    def cycle_history(self, cycle_id):
+        """[{day, total, done, cancelled, started, unstarted, backlog}] oldest first."""
+        cols = ("day", "total", "done", "cancelled", "started", "unstarted", "backlog")
+        with self.lock:
+            return [dict(zip(cols, r)) for r in self.db.execute(
+                "SELECT day, total, done, cancelled, started, unstarted, backlog FROM cycle_snapshots "
+                "WHERE cycle_id=? ORDER BY day", (str(cycle_id),))]
+
+    def cycle_members(self, cycle_id):
+        """{day: {key: (grp, estimate)}} for the days that have a membership snapshot."""
+        out = {}
+        with self.lock:
+            for d, k, g, e in self.db.execute("SELECT day, key, grp, estimate FROM cycle_membership "
+                                              "WHERE cycle_id=? ORDER BY day", (str(cycle_id),)):
+                out.setdefault(d, {})[k] = (g, e)
+        return out
+
     # ------------------------------------------------------------ violations
     def replace_mr_violations(self, mr_key, sha, project, vs):
         """Current state of an MR (scope='mr'): replaced on every check."""
@@ -253,6 +299,9 @@ class Store:
                 n += self.db.execute(sql, (now - days * 86400,)).rowcount
             n += self.db.execute("DELETE FROM tracker_snapshots WHERE day < ?",
                                  (time.strftime("%Y-%m-%d", time.localtime(now - 120 * 86400)),)).rowcount
+            old = time.strftime("%Y-%m-%d", time.localtime(now - 180 * 86400))
+            n += self.db.execute("DELETE FROM cycle_snapshots WHERE day < ?", (old,)).rowcount
+            n += self.db.execute("DELETE FROM cycle_membership WHERE day < ?", (old,)).rowcount
             # reject prompts that were never answered
             n += self.db.execute("DELETE FROM kv WHERE k LIKE 'reject:%' AND rowid NOT IN "
                                  "(SELECT rowid FROM kv WHERE k LIKE 'reject:%' ORDER BY rowid DESC LIMIT 50)").rowcount

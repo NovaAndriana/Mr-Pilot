@@ -89,7 +89,8 @@ DEFAULTS = {
         "cache_minutes": 5,
         "jira": {"url": "", "flavor": "auto", "auth": "auto", "email": "", "token": "", "projects": [],
                  "jql": "", "verify_ssl": True},
-        "plane": {"url": "", "web_url": "", "workspace": "", "api_key": "", "projects": [], "verify_ssl": True},
+        "plane": {"url": "", "web_url": "", "workspace": "", "api_key": "", "projects": [], "verify_ssl": True,
+                  "cycles": {"enabled": True, "history": 5, "view": ""}},   # sprint (Cycles): jumlah cycle riwayat, filter cycle_view
     },
     "teamboard": {                   # halaman Pantau Tim
         "weights": {"todo": 0.0, "doing": 0.5, "review": 0.8, "qa": 0.9, "done": 1.0},   # bobot progres per status
@@ -395,6 +396,17 @@ def validate(cfg):
             node[k] = v
         if isinstance(node.get("verify_ssl"), str):
             node["verify_ssl"] = node["verify_ssl"].strip().lower() in ("true", "1", "yes", "on")
+    pc = tk["plane"].get("cycles")
+    pc = pc if isinstance(pc, dict) else {}
+    pc = {**DEFAULTS["tracker"]["plane"]["cycles"], **pc}
+    if isinstance(pc["enabled"], str):
+        pc["enabled"] = pc["enabled"].strip().lower() in ("true", "1", "yes", "on")
+    try:
+        pc["history"] = min(12, max(1, int(pc["history"])))
+    except (TypeError, ValueError):
+        raise ConfigError("tracker.plane.cycles.history harus angka 1 sampai 12") from None
+    pc["view"] = str(pc.get("view") or "").strip().lower()
+    tk["plane"]["cycles"] = pc
     if str(tk["jira"].get("flavor") or "auto").lower() not in ("auto", "server", "cloud"):
         raise ConfigError("tracker.jira.flavor harus auto | server | cloud")
     if str(tk["jira"].get("auth") or "auto").lower() not in ("auto", "bearer", "basic"):

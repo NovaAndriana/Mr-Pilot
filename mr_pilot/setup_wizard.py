@@ -474,6 +474,22 @@ def run_doctor(cfg, test_ai=True):
         std = Standards(cfg["code_quality"])
         line(not std.rule_errors, "Standar kode", f"{len(std.rules)} aturan" +
              (f", error: {'; '.join(std.rule_errors)}" if std.rule_errors else ""))
+    pl = (cfg.get("tracker") or {}).get("plane") or {}
+    if (cfg.get("tracker") or {}).get("provider") == "plane" or pl.get("api_key"):
+        from .store import Store
+        from .tracker import Tracker
+        try:
+            cy = Tracker(cfg, Store(":memory:")).cycles()
+            if cy is None:
+                say(f"{'Plane sprint':<22} dilewati: Plane belum lengkap atau tracker.plane.cycles.enabled: false", "warn")
+            else:
+                for level, name, info in cy.probe():
+                    if level == "bad":
+                        line(False, name, info)
+                    else:
+                        say(f"{name:<22} {info}", "ok" if level == "ok" else "warn")
+        except Exception as ex:
+            line(False, "Plane sprint", f"cek gagal: {short_error(ex)}")
     d = cfg["dashboard"]
     line(bool(d.get("password")) or d.get("host") in ("127.0.0.1", "localhost"), "Dashboard",
          f"port {d.get('port')}, " + ("password terisi" if d.get("password") else "tanpa password"))

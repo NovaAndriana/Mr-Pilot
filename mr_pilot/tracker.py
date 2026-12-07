@@ -111,6 +111,18 @@ def match_members(item, members):
     return out
 
 
+def _retry_wait(headers):
+    """Seconds to wait after HTTP 429: Retry-After, else X-RateLimit-Reset (UTC epoch seconds, as Plane sends), max 20."""
+    try:
+        if headers.get("Retry-After") not in (None, ""):
+            return max(0.0, min(float(headers["Retry-After"]), 20.0))
+        if headers.get("X-RateLimit-Reset") not in (None, ""):
+            return max(1.0, min(float(headers["X-RateLimit-Reset"]) - time.time(), 20.0))
+    except (TypeError, ValueError):
+        pass
+    return 3.0
+
+
 def _get(session, url, headers, params=None, verify=True, what="tracker"):
     for attempt in (1, 2):
         try:
@@ -120,7 +132,7 @@ def _get(session, url, headers, params=None, verify=True, what="tracker"):
         except requests.exceptions.RequestException as ex:
             raise TrackerError(f"Tidak bisa terhubung ke {what}: {short_error(ex)}") from None
         if r.status_code == 429 and attempt == 1:
-            time.sleep(min(float(r.headers.get("Retry-After") or 3), 10))
+            time.sleep(_retry_wait(r.headers))
             continue
         break
     if r.status_code in (401, 403):
@@ -239,6 +251,7 @@ class Plane:
         self.ws = str(self.c.get("workspace") or "").strip().strip("/")
         self.verify = self.c.get("verify_ssl", True) is not False
         self._members = None
+        self._states = {}
 
     def configured(self):
         return bool(self.url and self.ws and self.c.get("api_key"))
@@ -296,11 +309,41 @@ class Plane:
         return {"id": str(a.get("id") or ""), "username": a.get("display_name") or "", "name": name,
                 "email": a.get("email") or ""}
 
+    def states(self, pid):
+        """{state id: state} of a project, loaded once per Plane object."""
+        if pid not in self._states:
+            self._states[pid] = {str(s.get("id")): s for s in self._paged(
+                f"{self._base()}/projects/{pid}/states/", {"per_page": 100})}
+        return self._states[pid]
+
+    def item_from_row(self, w, p, cutoff=None):
+        """Plane work item -> normalised item (None for old finished ones when `cutoff` is given)."""
+        pid, ident = p.get("id"), p.get("identifier") or ""
+        st = w.get("state")
+        if isinstance(st, str):
+            st = self.states(pid).get(st) or {}
+        st = st or {}
+        group = state_group(st.get("name"), st.get("group"))
+        upd = _ts(w.get("updated_at")) or _ts(w.get("created_at"))
+        if cutoff and group in ("done", "cancelled") and upd and upd < cutoff:
+            return None
+        key = f"{ident}-{w.get('sequence_id')}"
+        est = w.get("estimate_point")
+        it = with_extras(
+            {"key": key, "title": w.get("name") or "", "state": st.get("name") or "", "group": group,
+             "people": [self._person(a) for a in (w.get("assignees") or w.get("assignee_ids") or [])],
+             "url": f"{self.web}/{self.ws}/browse/{key}/", "updated": upd,
+             "due": w.get("target_date") or "", "project": p.get("name") or ident},
+            priority="" if w.get("priority") in (None, "none") else str(w.get("priority")),
+            created=_ts(w.get("created_at")), done_at=_ts(w.get("completed_at")),
+            estimate=float(est) if isinstance(est, (int, float)) and not isinstance(est, bool) else None)
+        it["uid"] = str(w.get("id") or "")
+        return it
+
     def fetch(self, lookback_days=7, max_items=3000):
         out, cutoff = [], time.time() - lookback_days * 86400
         for p in self.projects():
-            pid, ident = p.get("id"), p.get("identifier") or ""
-            states = {}
+            pid = p.get("id")
             params = {"expand": "assignees,state", "per_page": 100, "order_by": "-updated_at"}
             try:
                 rows = self._paged(f"{self._base()}/projects/{pid}/work-items/", params)
@@ -309,27 +352,9 @@ class Plane:
                     raise
                 rows = self._paged(f"{self._base()}/projects/{pid}/issues/", params)  # older Plane versions
             for w in rows:
-                st = w.get("state")
-                if isinstance(st, str):
-                    if not states:
-                        states = {str(s.get("id")): s for s in self._paged(
-                            f"{self._base()}/projects/{pid}/states/", {"per_page": 100})}
-                    st = states.get(st) or {}
-                st = st or {}
-                group = state_group(st.get("name"), st.get("group"))
-                upd = _ts(w.get("updated_at")) or _ts(w.get("created_at"))
-                if group in ("done", "cancelled") and upd and upd < cutoff:
-                    continue
-                key = f"{ident}-{w.get('sequence_id')}"
-                est = w.get("estimate_point")
-                out.append(with_extras(
-                    {"key": key, "title": w.get("name") or "", "state": st.get("name") or "", "group": group,
-                     "people": [self._person(a) for a in (w.get("assignees") or w.get("assignee_ids") or [])],
-                     "url": f"{self.web}/{self.ws}/browse/{key}/", "updated": upd,
-                     "due": w.get("target_date") or "", "project": p.get("name") or ident},
-                    priority="" if w.get("priority") in (None, "none") else str(w.get("priority")),
-                    created=_ts(w.get("created_at")), done_at=_ts(w.get("completed_at")),
-                    estimate=float(est) if isinstance(est, (int, float)) else None))
+                it = self.item_from_row(w, p, cutoff)
+                if it is not None:
+                    out.append(it)
                 if len(out) >= max_items:
                     return out
         return out
@@ -424,6 +449,20 @@ class Tracker:
         if cur == "none" or self.store.tracker_snapshot_exists(time.strftime("%Y-%m-%d"), cur):
             return 0
         return len(self.items(force=True))
+
+    def cycles(self, today=None):
+        """Plane Cycles (sprint) reader, or None when Plane is not configured or the feature is switched off."""
+        impl = self._impl("plane")
+        pc = (self.cfg.get("plane") or {}).get("cycles") or {}
+        if impl is None or not impl.configured() or pc.get("enabled") is False:
+            return None
+        from .cycles import PlaneCycles
+        return PlaneCycles(impl, history=pc.get("history") or 5, view=pc.get("view") or "", today=today)
+
+    def snapshot_cycles(self):
+        """Daily job: today's picture of the running sprint(s). 0 when the tracker is not Plane."""
+        cy = self.cycles() if self.provider() == "plane" else None
+        return cy.snapshot(self.store) if cy else 0
 
     def team_items(self, members, force=False, lookback=None):
         """[(item, [members])] for items assigned to someone on the team."""
