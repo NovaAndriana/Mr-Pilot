@@ -315,6 +315,9 @@ class App:
                     n = Tracker(self.cfg, self.store).snapshot_today()
                     if n:
                         log.info("Snapshot tracker harian: %s tiket", n)
+                    c = Tracker(self.cfg, self.store).snapshot_cycles()
+                    if c:
+                        log.info("Snapshot sprint Plane: %s cycle", c)
                 except Exception as ex:
                     log.warning("Snapshot tracker harian gagal: %s", short_error(ex))
             self._drain_bg()
