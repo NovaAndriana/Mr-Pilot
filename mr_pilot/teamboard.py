@@ -73,9 +73,10 @@ def weekly_done(done_ts, now, weeks=WEEKS):
 
 
 class TeamBoard:
-    def __init__(self, cfg, store, tracker, delivery):
+    def __init__(self, cfg, store, tracker, delivery, sprints=None):
         self.cfg = (cfg.get("teamboard") or {})
         self.store, self.tracker, self.delivery = store, tracker, delivery
+        self.sprints = sprints      # sprint.SprintBoard atau None (mode "Sprint berjalan" butuh ini)
 
     # ------------------------------------------------------------------ helpers
     def weights(self):
@@ -129,13 +130,13 @@ class TeamBoard:
         return int(days), start == first_day
 
     # --------------------------------------------------------------------- main
-    def build(self, team=None, days=None, now=None):
+    def build(self, team=None, days=None, now=None, sprint=False):
         now = now or time.time()
         days = int(days or self.cfg.get("period_days") or 30)
         st = self.tracker.status()
         res = {"provider": st["provider"], "label": st["label"], "enabled": st["enabled"], "generated_at": now,
                "team": team or "", "teams": self.teams(), "days": days, "notes": [], "error": "",
-               "summary": {}, "columns": [], "people": [], "items": [], "weights": self.weights(),
+               "summary": {}, "columns": [], "people": [], "items": [], "weights": self.weights(), "sprint": None,
                "attention": [], "weekly": [], "mr_queue": [], "hygiene": {}}
         all_members = self.delivery.team()
         members = [m for m in all_members if not team or (m.get("team") or "Lainnya") == team]
@@ -147,11 +148,27 @@ class TeamBoard:
         if not members:
             res["error"] = "Daftar anggota tim masih kosong: isi di halaman Delivery tim."
             return res
+        sp_keys, smap = None, {}
+        if sprint:
+            sm = self.sprints.sprint_map(now) if self.sprints else {"enabled": False, "error": "Sprint belum tersedia."}
+            if not sm["enabled"] or not sm["current"]:
+                res["error"] = sm["error"] or "Tidak ada sprint yang sedang berjalan di Plane hari ini."
+                return res
+            smap = sm["map"]
+            sp_keys = {k for k, v in smap.items() if v["st"] == "current"}
+            start = min(time.mktime(time.strptime(c["start"], "%Y-%m-%d")) for c in sm["current"] if c["start"])
+            days = max(1, int((now - start) // DAY) + 1)
+            res["days"] = days
+            res["sprint"] = {"names": [c["name"] for c in sm["current"]], "start": min(c["start"] for c in sm["current"]),
+                             "end": max(c["end"] for c in sm["current"]), "tickets": len(sp_keys)}
         try:
             fetched = self.tracker.items(lookback=max(days, WEEKS * 7))
         except Exception as ex:
             res["error"] = f"Gagal membaca {st['label']}: {ex}"
+            res["sprint"] = None
             return res
+        if sp_keys is not None:
+            fetched = [it for it in fetched if it.get("key") in sp_keys]
 
         since = now - days * DAY
         stuck_after = int(self.cfg.get("stuck_days") or 3)
@@ -265,7 +282,7 @@ class TeamBoard:
                           "due": it.get("due") or "", "overdue": overdue, "age_days": age,
                           "status_days": sdays, "status_days_min": bool(lower and g != "done"), "flags": flags,
                           "mrs": [{"iid": m["iid"], "url": m["url"], "state": m["state"]} for m in linked[:4]],
-                          "project": it.get("project") or ""})
+                          "project": it.get("project") or "", "sprint": (smap.get(it.get("key")) or {}).get("s", "")})
 
         order = {g: i for i, g in enumerate(("doing", "review", "qa", "todo", "done"))}
         items.sort(key=lambda i: (order[i["group"]], -(i["status_days"] or 0), i["key"] or ""))

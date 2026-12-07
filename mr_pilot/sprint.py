@@ -231,6 +231,35 @@ class SprintBoard:
             res["error"] = "Tidak ada project Plane yang terbaca (cek plane.projects)."
         return res
 
+    def sprint_map(self, now=None):
+        """Peta tiket -> sprint untuk halaman lain (Pantau Tim, Daily, Delivery). Tidak pernah melempar error.
+
+        Sprint berjalan dibaca langsung (dari cache 5 menit); sprint yang baru selesai dari snapshot terakhir
+        di database, jadi tidak menambah request ke Plane. Tiket yang pindah sprint memakai sprint terbaru."""
+        out = {"enabled": False, "error": "", "current": [], "map": {}}
+        try:
+            d = self.build(now)
+        except Exception as ex:                      # halaman lain tetap jalan walau Plane bermasalah
+            log.warning("Peta sprint gagal: %s", ex)
+            out["error"] = "Gagal membaca sprint: " + str(ex)
+            return out
+        if d.get("error"):
+            out["error"] = d["error"]
+            return out
+        out["enabled"] = True
+        for p in d["projects"]:
+            for c in p["recent"]:
+                mem = self._members(c["id"])
+                if mem:
+                    for key in mem[max(mem)]:
+                        out["map"].setdefault(key, {"s": c["name"], "st": "completed"})
+        for p in d["projects"]:
+            for c in p["current"]:
+                out["current"].append({"name": c["name"], "start": c["start"], "end": c["end"], "project": c["project"]})
+                for it in c["items"]:
+                    out["map"][it["key"]] = {"s": c["name"], "st": "current"}
+        return out
+
     def _hist(self, cid):
         try:
             return self.store.cycle_history(cid) if self.store else []

@@ -70,7 +70,7 @@
   <div class="filters">
     <div class="seg" id="f-team" role="group" aria-label="Tim"></div>
     <div class="seg" id="f-days" role="group" aria-label="Periode">
-      <button data-v="7" aria-pressed="false">7 hari</button><button data-v="30" aria-pressed="true">30 hari</button><button data-v="90" aria-pressed="false">90 hari</button>
+      <button data-v="7" aria-pressed="false">7 hari</button><button data-v="30" aria-pressed="true">30 hari</button><button data-v="90" aria-pressed="false">90 hari</button><button data-v="s" aria-pressed="false" title="Hanya tiket di sprint (Cycle) Plane yang sedang berjalan">Sprint berjalan</button>
     </div>
     <span class="muted" id="stamp" style="font-size:13px"></span>
   </div>
@@ -127,17 +127,17 @@
 "use strict";
 const GROUPS = ["todo", "doing", "review", "qa", "done"];
 const GL = { todo: "To Do", doing: "Doing", review: "Review", qa: "QA", done: "Done" };
-const st = { team: store.get("mrp-team-team") || "", days: Number(store.get("mrp-team-days")) || 30, group: "", person: "", q: "", data: null };
+const st = { team: store.get("mrp-team-team") || "", days: store.get("mrp-team-days") === "s" ? "s" : (Number(store.get("mrp-team-days")) || 30), group: "", person: "", q: "", data: null };
 const safeUrl = u => /^https?:\/\//i.test(u || "") ? u : "#";
 
 function renderFilters(d) {
   const teams = ["", ...(d.teams || [])];
   if (!teams.includes(st.team)) st.team = "";
   $("#f-team").innerHTML = teams.map(t => `<button data-v="${esc(t)}" aria-pressed="${t === st.team}">${t ? esc(t) : "Semua tim"}</button>`).join("");
-  $("#f-days").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.v) === st.days)));
+  $("#f-days").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === String(st.days))));
 }
 
-function renderMetrics(s) {
+function renderMetrics(s, sp) {
   const card = (t, v, u, d) => `<div class="metric"><div class="l"><span>${esc(t)}</span></div><div class="n">${esc(v)}<small>${esc(u || "")}</small></div><div class="d">${esc(d || "")}</div></div>`;
   $("#metrics").innerHTML = [
     card("Progres", s.progress, "%", `Sederhana (Done / total): ${s.progress_simple}%`),
@@ -145,7 +145,7 @@ function renderMetrics(s) {
     card("Sedang dikerjakan", s.doing, "", "status Doing"),
     card("Review dan QA", s.review_qa, "", "menunggu orang lain"),
     card("Terlambat", s.overdue, "", `${s.stuck} tiket macet`),
-    card("Selesai", s.done, "", `${st.days} hari terakhir` + (s.lead_days != null ? `; lead time median ${String(s.lead_days).replace(".", ",")} hari` : "")),
+    card("Selesai", s.done, "", (sp ? sp.names.join(", ") : `${st.days} hari terakhir`) + (s.lead_days != null ? `; lead time median ${String(s.lead_days).replace(".", ",")} hari` : "")),
   ].join("");
 }
 
@@ -238,9 +238,10 @@ function render() {
   const notes = [];
   if (d.error) notes.push(`<div class="banner err" role="alert">${esc(d.error)}</div>`);
   (d.notes || []).forEach(n => notes.push(`<div class="banner">${esc(n)}</div>`));
+  if (d.sprint) notes.push(`<div class="banner">Hanya tiket ${esc(d.sprint.names.join(", "))} (${shortDate(d.sprint.start)} s/d ${shortDate(d.sprint.end)}), ${d.sprint.tickets} tiket di sprint; yang tampil hanya milik anggota tim terdaftar. Rincian sprint ada di halaman <a href="/sprint">Sprint</a>.</div>`);
   $("#msg").innerHTML = notes.join("");
   if (d.error) { ["#metrics", "#flow", "#people", "#items", "#c-week", "#mrq", "#hyg"].forEach(s => $(s).innerHTML = ""); $("#att-panel").hidden = true; $("#count").textContent = ""; return; }
-  renderMetrics(d.summary);
+  renderMetrics(d.summary, d.sprint);
   renderAttention(d.attention || []);
   renderFlow(d.columns);
   renderPeople(d.people);
@@ -253,7 +254,7 @@ function render() {
 
 async function load(force) {
   try {
-    st.data = await api(`/api/team?days=${st.days}` + (st.team ? "&team=" + encodeURIComponent(st.team) : ""));
+    st.data = await api(`/api/team?${st.days === "s" ? "sprint=1" : "days=" + st.days}` + (st.team ? "&team=" + encodeURIComponent(st.team) : ""));
     render();
   } catch (e) {
     if (e.message !== "login") $("#msg").innerHTML = `<div class="banner err" role="alert">${esc(e.message)}</div>`;
@@ -261,7 +262,7 @@ async function load(force) {
 }
 
 $("#f-team").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.team = b.dataset.v; st.person = ""; store.set("mrp-team-team", st.team); load(); };
-$("#f-days").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.days = Number(b.dataset.v); store.set("mrp-team-days", st.days); load(); };
+$("#f-days").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.days = b.dataset.v === "s" ? "s" : Number(b.dataset.v); store.set("mrp-team-days", st.days); load(); };
 $("#flow").onclick = e => { const b = e.target.closest("button"); if (!b) return; st.group = st.group === b.dataset.g ? "" : b.dataset.g; render(); };
 $("#people").onclick = e => { const r = e.target.closest("tr.person"); if (!r) return; st.person = st.person === r.dataset.u ? "" : r.dataset.u; render(); };
 $("#q").oninput = e => { st.q = e.target.value; if (st.data && !st.data.error) renderItems(st.data.items); };

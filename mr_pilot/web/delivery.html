@@ -159,10 +159,12 @@ function qs() {
   if (period === "custom") s += `&from=${encodeURIComponent($("#f-from").value)}&to=${encodeURIComponent($("#f-to").value)}`;
   return s;
 }
+let sm = null;   // peta tiket -> sprint Plane, dimuat belakangan (best effort)
 async function load() {
   data = await api(`/api/delivery?${qs()}`);
   if (!members.length || !$("#members").dataset.dirty) members = (data.team_members || []).map(m => ({ ...m }));
   render();
+  sprintMap().then(m => { sm = m; if (m.enabled) render(); });
 }
 const kb = k => `<span class="kb ${esc(k)}">${esc(data.kinds[k] || k)}</span>`;
 const counts = p => KIND_OPTS.filter(([k]) => p.counts[k]).map(([k, l]) => `${p.counts[k]} ${l.toLowerCase()}`).join(", ") || "0 MR";
@@ -198,7 +200,7 @@ function render() {
           <span class="muted" style="font-size:12px">${g.mrs.length} MR</span>
           <button class="linkbtn rename" data-g="${esc(g.name)}">Ganti nama</button></div>
         <ul class="mrs">${g.mrs.map(m => `<li><div class="mr-t"><a href="${esc(m.url)}" target="_blank" rel="noopener">!${m.iid} ${esc(m.title)}</a>
-            <div class="mr-m">${esc(m.project)} · ${esc(m.kind_label)} · ${m.state === "merged" ? "selesai " + esc(m.date) : '<span class="st-open">masih berjalan</span>'}${m.group_source === "manual" ? " · diedit" : ""}</div></div>
+            <div class="mr-m">${m.ticket ? sprintChip(m.ticket, sm) + " " : ""}${esc(m.project)} · ${esc(m.kind_label)} · ${m.state === "merged" ? "selesai " + esc(m.date) : '<span class="st-open">masih berjalan</span>'}${m.group_source === "manual" ? " · diedit" : ""}</div></div>
           <div class="mr-ed" data-key="${esc(m.key)}"><input type="text" list="groups" value="${esc(m.group)}" aria-label="Grup fitur untuk !${m.iid}">
             <select aria-label="Jenis pekerjaan">${KIND_OPTS.map(([k, l]) => `<option value="${k}"${k === m.kind ? " selected" : ""}>${l}</option>`).join("")}</select>
             <button class="btn ghost sm save-mr">Simpan</button></div></li>`).join("")}</ul></div>`).join("") + `</div>`).join("")).join("")

@@ -128,6 +128,13 @@
   </div>
 
   <div class="team-tabs" id="tabs"></div>
+  <div id="sprint-bar" class="muted" style="display:flex;align-items:center;gap:8px;margin:6px 0 10px;font-size:13px" hidden>
+    <label for="sprint-f">Sprint</label>
+    <select id="sprint-f" aria-label="Saring task menurut sprint">
+      <option value="">Semua task</option><option value="in">Hanya tiket sprint berjalan</option><option value="out">Di luar sprint berjalan (termasuk tanpa tiket)</option>
+    </select>
+    <span id="sprint-info"></span>
+  </div>
   <div id="board"></div>
 
   <div class="panel" style="margin-top:28px">
@@ -177,12 +184,23 @@ function toast(t) { const el = $("#toast"); el.textContent = t; el.hidden = fals
 const iso = d => d.toISOString().slice(0, 10);
 const localToday = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return iso(d); };
 
+let sm = null;   // peta tiket -> sprint Plane (dimuat belakangan, best effort)
+let sprintFilter = store.get("daily-sprint") || "";
+const sprintShow = t => !sprintFilter || !sm || (sprintFilter === "in") === (sprintOf(t.ticket, sm) === "in");
+function renderSprintBar() {
+  const on = !!(sm && sm.enabled && sm.current.length);
+  $("#sprint-bar").hidden = !on;
+  if (!on) { sprintFilter = ""; return; }
+  $("#sprint-f").value = sprintFilter;
+  $("#sprint-info").textContent = sm.current.map(c => `${c.name} (${shortDate(c.start)} s/d ${shortDate(c.end)})`).join(", ");
+}
 async function load(d) {
   if (d !== undefined) day = d;
   data = await api("/api/daily" + (day ? "?day=" + day : ""));
   day = data.day;
   history.replaceState(null, "", "/daily?day=" + day);
   render();
+  sprintMap().then(m => { sm = m; renderSprintBar(); renderBoard(); });
 }
 
 function render() {
@@ -244,7 +262,7 @@ function warnHtml(t) {
 
 function taskHtml(t, sub) {
   const ev = (t.mrs || []).map(m => `<a href="${esc(m.url)}" target="_blank" rel="noopener" class="${m.state === "merged" ? "merged" : (m.pipeline === "failed" ? "failed" : "")}" title="${esc(m.title)}">MR !${m.iid} · ${m.state === "merged" ? "merged ke " + esc(m.target) : (m.state === "open" ? "terbuka" + (m.pipeline && m.pipeline !== "none" ? ", pipeline " + esc(m.pipeline) : "") : "ditutup")}</a>`).join("");
-  const head = `<div class="task-h">${t.ticket ? (t.link ? `<a class="tk" href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.ticket)}</a>` : `<span class="tk">${esc(t.ticket)}</span>`) : ""}
+  const head = `<div class="task-h">${t.ticket ? (t.link ? `<a class="tk" href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.ticket)}</a>` : `<span class="tk">${esc(t.ticket)}</span>`) : ""}${sprintChip(t.ticket, sm)}
       <span class="tt">${esc(t.title)}</span>${t.changed === false ? '<span class="unchanged">sama dengan kemarin</span>' : ""}
       <span class="act"><button class="linkbtn ed" data-id="${t.id}">Ubah</button>${t._header_only ? "" : `<button class="linkbtn del rm" data-id="${t.id}" title="Hapus dari hari ini">Hapus dari hari ini</button>`}</span></div>`;
   const scope = (t.scope || []).length ? `<ul class="scope">${t.scope.map(s => `<li>${esc(s)}</li>`).join("")}</ul>` : "";
@@ -266,9 +284,9 @@ function renderBoard() {
   $("#board").innerHTML = teams.map(tm => `<h2 class="team-h">Tim ${esc(tm.team)}</h2>` + tm.groups.map(g =>
     (g.name ? `<div class="grp-h">GROUP ${esc(g.name)}${(data.groups_meta[g.name] || {}).version ? " · Versi " + esc(data.groups_meta[g.name].version) : ""}</div>` : "") +
     g.blocks.map(b => `<div class="blk" data-team="${esc(tm.team)}" data-grp="${esc(g.name)}" data-pic="${esc(b.kind === "pic" ? b.name : "")}">` +
-      (b.kind === "pic" ? `<div class="block-h">PIC: ${esc(b.name)}<span class="muted" style="font-weight:400;font-size:12px">${b.tasks.length} task</span><button class="linkbtn add">+ Tambah task untuk ${esc(b.name)}</button></div>`
+      (b.kind === "pic" ? `<div class="block-h">PIC: ${esc(b.name)}<span class="muted" style="font-weight:400;font-size:12px">${b.tasks.filter(sprintShow).length} task</span><button class="linkbtn add">+ Tambah task untuk ${esc(b.name)}</button></div>`
         : `<div class="block-h"><span class="muted" style="font-weight:400;font-size:12px">Tanpa PIC</span></div>`) +
-      b.tasks.map(t => taskHtml(t, false)).join("") + `<div class="slot"></div></div>`).join("") +
+      b.tasks.filter(sprintShow).map(t => taskHtml(t, false)).join("") + `<div class="slot"></div></div>`).join("") +
     `<div class="blk" data-team="${esc(tm.team)}" data-grp="${esc(g.name)}" data-pic="" data-newpic="1"><div class="block-h"><button class="linkbtn add" style="margin-left:0">+ Tambah task untuk PIC lain di ${esc(g.name ? "group ini" : "tim " + tm.team)}</button></div><div class="slot"></div></div>`).join("")).join("")
     || `<div class="empty" style="margin-top:24px"><strong>Belum ada task untuk ${esc(data.day_label)}</strong>${data.prev_day ? `Tekan <b>Lanjutkan dari ${esc(data.prev_day)}</b> untuk membawa task yang belum selesai, ` : ""}tempel teks dari Teams, atau tambah task manual.</div>`;
   $("#board").querySelectorAll("textarea").forEach(autoGrow);
@@ -460,6 +478,7 @@ $("#copy").onclick = async () => {
     await navigator.clipboard.writeText(await r.text()); toast("Teks disalin, siap ditempel ke Teams.");
   } catch { toast("Tidak bisa menyalin otomatis."); }
 };
+$("#sprint-f").onchange = () => { sprintFilter = $("#sprint-f").value; store.set("daily-sprint", sprintFilter); renderBoard(); };
 $("#prev").onclick = () => data.prev_day && load(data.prev_day);
 $("#next").onclick = () => data.next_day && load(data.next_day);
 $("#today").onclick = () => load(localToday());

@@ -86,6 +86,7 @@ aside.panel { position:sticky; top:72px; }
 .q-side { grid-area:s; display:flex; flex-direction:column; align-items:flex-end; gap:8px; min-width:150px; }
 .chips { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
 .chip { display:inline-flex; align-items:center; gap:4px; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:500; border:1px solid var(--line); white-space:nowrap; }
+.chip.sp { background:var(--accent-soft); color:var(--accent); border-color:transparent; }
 .chip.err { background:var(--del-soft); color:var(--del); border-color:transparent; }
 .chip.wrn { background:var(--warn-soft); color:var(--warn); border-color:transparent; }
 .chip.ok { background:var(--add-soft); color:var(--add); border-color:transparent; }

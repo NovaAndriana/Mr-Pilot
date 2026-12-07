@@ -357,7 +357,7 @@ class Dashboard:
     def teamboard(self):
         if getattr(self, "_teamboard", None) is None:
             from .teamboard import TeamBoard
-            self._teamboard = TeamBoard(self.cfg, self.store, self.tracker, self.delivery)
+            self._teamboard = TeamBoard(self.cfg, self.store, self.tracker, self.delivery, self.sprintboard)
         return self._teamboard
 
     @property
@@ -557,7 +557,10 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.app.tracker.status())
             if u.path == "/api/team":
                 return self._send(200, self.app.teamboard.build((q.get("team") or [""])[0] or None,
-                                                                self._qint(q, "days", 30, 7, 365)))
+                                                                self._qint(q, "days", 30, 7, 365),
+                                                                sprint=(q.get("sprint") or [""])[0] == "1"))
+            if u.path == "/api/sprint/map":
+                return self._send(200, self.app.sprintboard.sprint_map())
             if u.path == "/api/sprint":
                 return self._send(200, self.app.sprintboard.build(force=(q.get("refresh") or [""])[0] == "1"))
             if u.path in ("/api/delivery", "/api/delivery.docx", "/api/delivery.txt"):
