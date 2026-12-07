@@ -360,6 +360,13 @@ class Dashboard:
             self._teamboard = TeamBoard(self.cfg, self.store, self.tracker, self.delivery)
         return self._teamboard
 
+    @property
+    def sprintboard(self):
+        if getattr(self, "_sprintboard", None) is None:
+            from .sprint import SprintBoard
+            self._sprintboard = SprintBoard(self.cfg, self.store, self.tracker)
+        return self._sprintboard
+
     def app_delivery_team(self):
         return self.delivery.team()
 
@@ -523,7 +530,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 return self._static("index.html", "text/html; charset=utf-8")
-            if u.path in ("/security", "/dora", "/delivery", "/daily", "/team"):
+            if u.path in ("/security", "/dora", "/delivery", "/daily", "/team", "/sprint"):
                 return self._static(u.path[1:] + ".html", "text/html; charset=utf-8")
             if u.path == "/static/app.css":
                 return self._static("app.css", "text/css; charset=utf-8")
@@ -551,6 +558,8 @@ class _Handler(BaseHTTPRequestHandler):
             if u.path == "/api/team":
                 return self._send(200, self.app.teamboard.build((q.get("team") or [""])[0] or None,
                                                                 self._qint(q, "days", 30, 7, 365)))
+            if u.path == "/api/sprint":
+                return self._send(200, self.app.sprintboard.build(force=(q.get("refresh") or [""])[0] == "1"))
             if u.path in ("/api/delivery", "/api/delivery.docx", "/api/delivery.txt"):
                 return self._delivery_get(u.path, q)
             if u.path == "/api/summary":
