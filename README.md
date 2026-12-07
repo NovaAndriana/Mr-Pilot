@@ -21,7 +21,7 @@ MR baru (Anda Reviewer / Assignee) ─► review otomatis ─► kartu di Telegr
 - **Dashboard realtime**: antrian MR, aktivitas langsung, tren pelanggaran standar, editor standar, dan pengaturan AI.
 - **AI multi-provider**: Claude Code (langganan), Anthropic, Gemini, OpenRouter, Groq, OpenAI, dan lokal (Ollama/LM Studio). Ada urutan fallback otomatis dan provider per tugas, semuanya diatur dari dashboard.
 - **Jalan di Docker**, satu perintah `setup` untuk PC lokal maupun server, plus **CI/CD** GitHub Actions / GitLab CI yang dikonfigurasi otomatis.
-- Perintah Telegram: `/status`, `/cek`, `/digest`, `/kuota`, `/keamanan`, `/dora`, `/help`.
+- Perintah Telegram: `/status`, `/cek`, `/digest`, `/kuota`, `/keamanan`, `/dora`, `/delivery`, `/sprint` (sprint Plane yang berjalan), `/help`.
 
 ---
 

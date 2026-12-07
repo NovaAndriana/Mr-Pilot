@@ -566,6 +566,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.app.teamboard.build((q.get("team") or [""])[0] or None,
                                                                 self._qint(q, "days", 30, 7, 365),
                                                                 sprint=(q.get("sprint") or [""])[0] == "1"))
+            if u.path == "/api/sprint/extras":
+                return self._send(200, self.app.sprintboard.extras(force=(q.get("refresh") or [""])[0] == "1"))
             if u.path == "/api/sprint/plan":
                 return self._send(200, self.app.planner.build(force=(q.get("refresh") or [""])[0] == "1"))
             if u.path == "/api/sprint/map":
