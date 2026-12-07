@@ -239,7 +239,8 @@ def test_config_cycles_block_is_validated():
     c = copy.deepcopy(DEFAULTS)
     c["tracker"]["plane"]["cycles"] = {"history": "99", "enabled": "false", "view": " ALL "}
     validate(c)
-    assert c["tracker"]["plane"]["cycles"] == {"enabled": False, "history": 12, "view": "all"}
+    assert c["tracker"]["plane"]["cycles"] == {"enabled": False, "history": 12, "view": "all", "capacity": {},
+                                                       "days_off": {}, "max_estimate": 0.0}
     c["tracker"]["plane"]["cycles"] = {"history": "banyak"}
     with pytest.raises(ConfigError):
         validate(c)

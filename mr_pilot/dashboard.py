@@ -361,6 +361,13 @@ class Dashboard:
         return self._teamboard
 
     @property
+    def planner(self):
+        if getattr(self, "_planner", None) is None:
+            from .planning import Planner
+            self._planner = Planner(self.cfg, self.store, self.tracker, self.sprintboard)
+        return self._planner
+
+    @property
     def sprintboard(self):
         if getattr(self, "_sprintboard", None) is None:
             from .sprint import SprintBoard
@@ -530,7 +537,7 @@ class _Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 return self._static("index.html", "text/html; charset=utf-8")
-            if u.path in ("/security", "/dora", "/delivery", "/daily", "/team", "/sprint"):
+            if u.path in ("/security", "/dora", "/delivery", "/daily", "/team", "/sprint", "/planning"):
                 return self._static(u.path[1:] + ".html", "text/html; charset=utf-8")
             if u.path == "/static/app.css":
                 return self._static("app.css", "text/css; charset=utf-8")
@@ -559,6 +566,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.app.teamboard.build((q.get("team") or [""])[0] or None,
                                                                 self._qint(q, "days", 30, 7, 365),
                                                                 sprint=(q.get("sprint") or [""])[0] == "1"))
+            if u.path == "/api/sprint/plan":
+                return self._send(200, self.app.planner.build(force=(q.get("refresh") or [""])[0] == "1"))
             if u.path == "/api/sprint/map":
                 return self._send(200, self.app.sprintboard.sprint_map())
             if u.path == "/api/sprint":
