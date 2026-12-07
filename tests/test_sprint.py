@@ -185,3 +185,80 @@ def test_people_from_plane_are_dicts_and_become_names():
                     [], {}, "2026-12-09", W)
     assert {p["name"] for p in s["people"]} == {"Joko S", "sari"}
     assert s["items"][0]["people"] == ["Joko S"], "halaman menerima daftar nama, bukan objek"
+
+
+# ------------------------------------------------------------------ fase 3: peta sprint untuk halaman lain
+def test_sprint_map_current_live_and_recent_from_store():
+    ses = Session(routes())
+    b, store = board(ses)
+    # snapshot terakhir sprint 59 (sudah selesai) di database, tanpa membaca Plane lagi
+    store.save_cycle_snapshot("2026-12-04", {"project_id": "p1", "id": "c59", "name": "Sprint 59", "start": "2026-11-23",
+                                              "end": "2026-12-04", "status": "completed", "final": True,
+                                              "counts": {"total": 2, "done": 2, "cancelled": 0, "started": 0,
+                                                         "unstarted": 0, "backlog": 0}},
+                              [{"key": "IDAS-90", "group": "done"}, {"key": "IDAS-1", "group": "done"}])
+    m = b.sprint_map(NOON)
+    assert m["enabled"] and [c["name"] for c in m["current"]] == ["Sprint 60"]
+    assert m["map"]["IDAS-2"] == {"s": "Sprint 60", "st": "current"}
+    assert m["map"]["IDAS-90"] == {"s": "Sprint 59", "st": "completed"}
+    assert m["map"]["IDAS-1"]["st"] == "current", "tiket yang pindah memakai sprint yang berjalan"
+
+
+def test_sprint_map_never_raises():
+    cfg = plane_cfg()
+    cfg["tracker"]["provider"] = "jira"
+    m = board(cfg=cfg)[0].sprint_map(NOON)
+    assert m["enabled"] is False and "Plane" in m["error"] and m["map"] == {}
+
+
+def test_teamboard_sprint_mode_only_keeps_sprint_tickets_and_starts_at_sprint_start():
+    from tests.test_teamboard import FakeDelivery, FakeTracker, item as titem
+    from mr_pilot.teamboard import TeamBoard
+
+    class Sprints:
+        def sprint_map(self, now=None):
+            return {"enabled": True, "error": "", "current": [{"name": "Sprint 60", "start": "2026-12-07", "end": "2026-12-18",
+                                                                 "project": "AkuSign"}],
+                    "map": {"A-1": {"s": "Sprint 60", "st": "current"}, "A-9": {"s": "Sprint 59", "st": "completed"}}}
+    now = time.mktime((2026, 12, 9, 12, 0, 0, 0, 0, -1))
+    items = [titem("A-1", "doing", "joko"), titem("A-2", "doing", "joko"), titem("A-9", "doing", "joko")]
+    tr = FakeTracker(items)
+    r = TeamBoard(copy.deepcopy(DEFAULTS), None, tr, FakeDelivery(), Sprints()).build(sprint=True, now=now)
+    assert r["error"] == "" and {i["key"] for i in r["items"]} == {"A-1"}, "hanya tiket di sprint berjalan"
+    assert r["items"][0]["sprint"] == "Sprint 60" and r["days"] == 3, "periode dimulai dari tanggal mulai sprint"
+    assert r["sprint"] == {"names": ["Sprint 60"], "start": "2026-12-07", "end": "2026-12-18", "tickets": 1}
+    # tanpa mode sprint tidak ada yang berubah
+    r2 = TeamBoard(copy.deepcopy(DEFAULTS), None, FakeTracker(items), FakeDelivery(), Sprints()).build(now=now)
+    assert len(r2["items"]) == 3 and r2["sprint"] is None
+
+
+def test_teamboard_sprint_mode_messages():
+    from tests.test_teamboard import FakeDelivery, FakeTracker
+    from mr_pilot.teamboard import TeamBoard
+
+    class Off:
+        def sprint_map(self, now=None):
+            return {"enabled": False, "error": "", "current": [], "map": {}}
+    r = TeamBoard(copy.deepcopy(DEFAULTS), None, FakeTracker([]), FakeDelivery(), Off()).build(sprint=True)
+    assert "sprint" in r["error"].lower() and r["items"] == []
+    r = TeamBoard(copy.deepcopy(DEFAULTS), None, FakeTracker([]), FakeDelivery()).build(sprint=True)
+    assert r["error"], "tanpa SprintBoard tetap pesan jelas, bukan error"
+
+
+def test_dashboard_sprint_map_endpoint_and_team_sprint_param():
+    from tests.test_quality import _req, _serve
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["gitlab"]["token"] = ""
+    cfg["tracker"]["provider"] = "none"
+    srv, base = _serve(cfg, Store(":memory:"))
+    try:
+        code, body, _ = _req(base + "/api/sprint/map")
+        d = json.loads(body)
+        assert code == 200 and d["enabled"] is False and d["map"] == {}
+        code, body, _ = _req(base + "/api/team?sprint=1")
+        assert code == 200 and json.loads(body)["error"]
+        for page in ("/daily", "/delivery", "/team"):
+            assert b"sprintMap" in _req(base + "/static/common.js")[1]
+            assert _req(base + page)[0] == 200
+    finally:
+        srv.shutdown()

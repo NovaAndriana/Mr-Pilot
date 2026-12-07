@@ -174,3 +174,23 @@ function tableTwin(rows, series, vf = fmt) {
   return `<details class="tbl"><summary>Lihat sebagai tabel</summary><div class="tscroll"><table><thead><tr><th>Tanggal</th>${series.map(s => `<th class="num">${esc(s.label)}</th>`).join("")}</tr></thead><tbody>`
     + rows.map(r => `<tr><td>${esc(shortDate(r.date))}</td>${series.map(s => `<td class="num">${r[s.key] == null ? "–" : esc(vf(r[s.key]))}</td>`).join("")}</tr>`).join("") + `</tbody></table></div></details>`;
 }
+
+// Peta tiket -> sprint Plane (best effort: halaman tetap jalan kalau Plane / sprint tidak tersedia)
+let _sprintMap = null;
+function sprintMap() {
+  if (!_sprintMap) _sprintMap = api("/api/sprint/map").catch(() => ({ enabled: false, current: [], map: {} }));
+  return _sprintMap;
+}
+function sprintOf(key, sm) {
+  if (!key || !sm || !sm.enabled) return "";
+  const e = sm.map[key];
+  if (e) return e.st === "current" ? "in" : "past";
+  return sm.current.length ? "out" : "";
+}
+function sprintChip(key, sm) {
+  const k = sprintOf(key, sm);
+  if (!k) return "";
+  if (k === "in") return `<span class="chip sp" title="Ada di sprint yang sedang berjalan">${esc(sm.map[key].s)}</span>`;
+  if (k === "past") return `<span class="chip" title="Tiket ini ada di sprint yang sudah selesai">${esc(sm.map[key].s)}</span>`;
+  return `<span class="chip wrn" title="Tiket ini tidak ada di sprint yang sedang berjalan">di luar sprint</span>`;
+}
