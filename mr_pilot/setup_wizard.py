@@ -488,6 +488,9 @@ def run_doctor(cfg, test_ai=True):
                         line(False, name, info)
                     else:
                         say(f"{name:<22} {info}", "ok" if level == "ok" else "warn")
+                ex_probe = Tracker(cfg, Store(":memory:")).extras()
+                for level, name, info in (ex_probe.probe() if ex_probe else []):
+                    say(f"{name:<22} {info}", "ok" if level == "ok" else "warn")   # Module / Intake: opsional, tidak jadi masalah
         except Exception as ex:
             line(False, "Plane sprint", f"cek gagal: {short_error(ex)}")
     d = cfg["dashboard"]

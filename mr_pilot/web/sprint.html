@@ -105,6 +105,15 @@
     </div>
   </div>
 
+  <div class="panel" id="mod-panel" style="margin-bottom:24px" hidden>
+    <div class="panel-h"><h2>Progres module</h2><span class="muted" style="font-size:13px" id="mod-note"></span></div>
+    <div class="tscroll" id="modules"></div>
+  </div>
+  <div class="panel" id="intake-panel" style="margin-bottom:24px" hidden>
+    <div class="panel-h"><h2>Intake</h2><span class="muted" style="font-size:13px">Tiket masuk yang menunggu diputuskan di Plane</span></div>
+    <div class="panel-b" id="intake" style="font-size:14px"></div>
+  </div>
+
   <div class="grid2" id="others" hidden>
     <div class="panel"><div class="panel-h"><h2>Sprint berikutnya</h2></div><div class="tscroll" id="upcoming"></div></div>
     <div class="panel"><div class="panel-h"><h2>Sprint yang baru selesai</h2></div><div class="tscroll" id="recent"></div></div>
@@ -216,12 +225,48 @@ function renderOthers(d) {
   $("#recent").innerHTML = briefTable(flat("recent"), "Belum ada sprint selesai yang terbaca.");
 }
 
+const MSTAT = { "backlog": "Backlog", "planned": "Direncanakan", "in-progress": "Berjalan", "paused": "Dijeda" };
+const daysBetween = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
+
+function renderExtras(x) {
+  const today = new Date(); today.setMinutes(today.getMinutes() - today.getTimezoneOffset()); const t = today.toISOString().slice(0, 10);
+  const notes = [];
+  const mods = [], intakes = [];
+  (x.projects || []).forEach(p => {
+    p.errors.forEach(e => notes.push(e));
+    p.modules.forEach(m => mods.push({ ...m, pname: p.project.name }));
+    if (p.intake) intakes.push({ ...p.intake, pname: p.project.name });
+  });
+  const total = (x.projects || []).reduce((a, p) => a + p.modules_total, 0), closed = (x.projects || []).reduce((a, p) => a + p.modules_closed, 0);
+  $("#mod-panel").hidden = !(mods.length || notes.length || total);
+  $("#mod-note").textContent = total ? `${mods.length} aktif, ${closed} selesai atau dibatalkan` : "";
+  const warn = notes.map(n => `<div class="panel-b muted" style="font-size:13px">${esc(n)}</div>`).join("");
+  $("#modules").innerHTML = (mods.length ? `<table><thead><tr><th>Module</th><th>Status</th><th>Target</th><th>Progres</th><th class="num">Selesai</th><th>Catatan</th></tr></thead><tbody>` +
+    mods.map(m => {
+      const late = m.overdue && m.target ? daysBetween(m.target, t) : 0;
+      const bar = m.done_pct == null ? "–" : `<div class="stack" style="max-width:160px" role="img" aria-label="${m.done_pct}%"><i class="g-done" style="width:${m.done_pct}%"></i></div> ${m.done_pct}%`;
+      return `<tr><td><strong>${esc(m.name)}</strong> <span class="muted">${esc(m.pname)}</span></td><td>${esc(MSTAT[m.status] || m.status || "–")}</td>
+        <td>${m.target ? shortDate(m.target) : "–"}</td><td>${bar}</td><td class="num">${m.counts ? m.counts.done + " / " + m.scope : "–"}</td>
+        <td>${late > 0 ? `<span class="chip err">lewat target ${late} hari</span>` : ""}${m.counts ? "" : '<span class="muted" style="font-size:12px">detail tidak dibaca (batas per project)</span>'}</td></tr>`;
+    }).join("") + `</tbody></table>` : (total ? `<div class="panel-b muted">Tidak ada module aktif.</div>` : "")) + warn;
+  $("#intake-panel").hidden = !intakes.length;
+  $("#intake").innerHTML = intakes.map(i => `<div style="margin-bottom:8px"><strong>${esc(i.pname)}</strong>: ${i.count}${i.truncated ? "+" : ""} item` +
+    (i.count ? ` <span class="muted" style="font-size:13px">(kode status: ${Object.entries(i.by_status).map(([k, v]) => `${esc(k)} = ${v}`).join(", ")})</span>` : "") + `</div>`).join("") +
+    (intakes.some(i => i.count) ? `<div class="muted" style="font-size:12.5px">Arti kode status intake belum terdokumentasi di Plane, jadi ditampilkan apa adanya dan tidak ditafsirkan.</div>` : "");
+}
+
+async function loadExtras(force) {
+  try { const x = await api("/api/sprint/extras" + (force ? "?refresh=1" : "")); if (!x.error) renderExtras(x); }
+  catch (e) { /* module dan intake opsional: kegagalan tidak mengganggu halaman sprint */ }
+}
+
 function renderHow(d) {
   const w = d.weights || {}, p = g => String(w[g] ?? 0).replace(".", ",");
   $("#how").innerHTML = `<p style="margin:0 0 8px"><strong>Hari kerja</strong> dihitung Senin sampai Jumat dari tanggal mulai sampai akhir sprint (keduanya ikut). Hari libur nasional belum dikenali. <strong>Rencana</strong> = hari kerja yang sudah lewat dibagi total hari kerja.</p>
     <p style="margin:0 0 8px"><strong>Selesai</strong> = tiket berstatus Done dibagi tiket di sprint (tiket Cancelled tidak dihitung). Sprint dianggap <em>agak tertinggal</em> bila selesai di bawah rencana lebih dari 10 poin, <em>tertinggal</em> bila lebih dari 25 poin.</p>
     <p style="margin:0 0 8px"><strong>Progres berbobot</strong> memakai bobot yang sama dengan Pantau Tim: To Do ${p("todo")}, Doing ${p("doing")}, Review ${p("review")}, QA ${p("qa")}, Done ${p("done")} (<span class="mono">teamboard.weights</span>).</p>
     <p style="margin:0 0 8px"><strong>Burndown</strong>: garis ideal turun lurus menurut hari kerja dari jumlah tiket di snapshot pertama. Garis aktual hanya terisi untuk hari yang punya snapshot (diambil tiap 6 jam), jadi hari yang terlewat dibiarkan kosong, tidak ditebak.</p>
+    <p style="margin:0 0 8px"><strong>Module</strong>: progres = tiket Done dibagi tiket di module (Cancelled tidak dihitung), dibaca dari hitungan di detail module Plane. Module yang sudah selesai atau dibatalkan tidak ditampilkan, hanya dihitung. Paling banyak 15 module aktif per project dibaca detailnya supaya batas 60 request per menit aman.</p>
     <p style="margin:0"><strong>Perlu perhatian</strong>: tiket belum selesai yang melewati jatuh tempo, jatuh temponya setelah sprint berakhir, tanpa assignee, atau masih To Do padahal sprint sudah separuh jalan. Data diambil dari Plane dan disimpan 5 menit supaya batas 60 request per menit tidak habis.</p>`;
 }
 
@@ -254,10 +299,10 @@ $("#flow").onclick = e => { const b = e.target.closest("button"); if (!b) return
 $("#people").onclick = e => { const r = e.target.closest("tr.person"); if (!r) return; st.person = st.person === r.dataset.u ? "" : r.dataset.u; render(); };
 $("#q").oninput = e => { st.q = e.target.value; const s = st.data && !st.data.error && pick(); if (s) renderItems(s); };
 $("#clear").onclick = () => { st.group = st.person = st.q = ""; $("#q").value = ""; render(); };
-$("#reload").onclick = () => load(true);
+$("#reload").onclick = () => { load(true); loadExtras(true); };
 initTheme(render);
-load();
-setInterval(load, 5 * 60 * 1000);
+load().then(() => loadExtras());
+setInterval(() => { load(); loadExtras(); }, 5 * 60 * 1000);
 </script>
 </body>
 </html>

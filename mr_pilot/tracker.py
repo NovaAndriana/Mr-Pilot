@@ -459,6 +459,15 @@ class Tracker:
         from .cycles import PlaneCycles
         return PlaneCycles(impl, history=pc.get("history") or 5, view=pc.get("view") or "", today=today)
 
+    def extras(self, today=None):
+        """Modules dan Intake Plane (hanya membaca); None bila bukan Plane atau Cycles dimatikan."""
+        impl = self._impl("plane")
+        pc = (self.cfg.get("plane") or {}).get("cycles") or {}
+        if impl is None or not impl.configured() or pc.get("enabled") is False:
+            return None
+        from .extras import PlaneExtras
+        return PlaneExtras(impl, today=today)
+
     def snapshot_cycles(self):
         """Daily job: today's picture of the running sprint(s). 0 when the tracker is not Plane."""
         cy = self.cycles() if self.provider() == "plane" else None

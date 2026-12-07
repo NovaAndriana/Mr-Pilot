@@ -3,6 +3,7 @@
 Logika murni di atas `PlaneCycles.overview` dan tabel snapshot, supaya mudah diuji dengan data tiruan.
 Hasilnya di-cache beberapa menit supaya satu halaman yang dibuka banyak orang tidak menghabiskan jatah 60 request per menit Plane.
 """
+import html
 import logging
 import threading
 import time
@@ -171,12 +172,62 @@ def brief(c, history):
             "done_pct": round(cnt["done"] / scope * 100) if cnt and scope else None}
 
 
+BULAN = ("Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
+PACE_TEXT = {"sesuai": "sesuai rencana", "agak tertinggal": "agak tertinggal", "tertinggal": "tertinggal"}
+
+
+def _short(iso):
+    d = _d(iso)
+    return f"{d.day} {BULAN[d.month - 1]}" if d else "?"
+
+
+def sprint_text(data, url="", top=5):
+    """Ringkasan sprint untuk Telegram (HTML). Angkanya dari data yang sama dengan halaman Sprint."""
+    e = html.escape
+    if data.get("error"):
+        return "🏃 <b>Sprint</b>\n" + e(data["error"])
+    lines, n = [], 0
+    for p in data["projects"]:
+        for s in p["current"]:
+            n += 1
+            tl, c = s["timeline"], s["counts"]
+            if lines:
+                lines.append("")
+            lines.append(f"🏃 <b>{e(s['name'])}</b> · {e(s['project'])}")
+            lines.append(f"{_short(s['start'])} s/d {_short(s['end'])} · hari kerja {tl['work_elapsed']} dari {tl['work_days']} "
+                         f"(rencana {tl['expected_pct']}%)")
+            lines.append(f"Selesai {c['done']} dari {s['scope']} ({s['progress_simple']}%) · Doing {c['doing']} · "
+                         f"Review {c['review']} · QA {c['qa']} · To Do {c['todo']}")
+            if s["pace"]:
+                lines.append(f"Status: <b>{e(PACE_TEXT.get(s['pace'], s['pace']))}</b>")
+            att = s["attention"]
+            if att:
+                late = sum(1 for a in att if "terlambat" in a["flags"])
+                lines.append(f"Perlu perhatian: {len(att)} tiket" + (f", {late} terlambat" if late else ""))
+                for a in att[:top]:
+                    lines.append(f"• {e(a['key'])} {e(a['title'][:60])} ({e(', '.join(a['flags']))})")
+                if len(att) > top:
+                    lines.append(f"• dan {len(att) - top} lainnya")
+            for note in s["notes"]:
+                lines.append("⚠️ " + e(note))
+        for u in p["upcoming"][:1]:
+            lines.append(f"Berikutnya: {e(u['name'])} ({_short(u['start'])} s/d {_short(u['end'])})")
+    if not n:
+        lines.insert(0, "Tidak ada sprint yang berjalan hari ini di Plane.")
+    for note in data.get("notes") or []:
+        lines.append("⚠️ " + e(note))
+    if url:
+        lines += ["", f"Detail: {e(url)}"]
+    return "🗓 <b>Sprint</b>\n" + "\n".join(lines)
+
+
 class SprintBoard:
     def __init__(self, cfg, store, tracker):
         self.cfg, self.store, self.tracker = cfg, store, tracker
         self._lock = threading.Lock()
         self._cache = None        # (waktu, data)
         self.raw = None           # hasil overview terakhir (cycle lengkap), dipakai halaman Planning
+        self._ex_cache = None     # (waktu, data) untuk Module dan Intake
 
     def weights(self):
         w = dict((self.cfg.get("teamboard") or {}).get("weights") or {})
@@ -231,6 +282,55 @@ class SprintBoard:
                 "recent": [brief(c, self._hist(c["id"])) for c in reversed(e["recent"])]})
         if not res["projects"] and not res["notes"]:
             res["error"] = "Tidak ada project Plane yang terbaca (cek plane.projects)."
+        return res
+
+    def extras(self, now=None, force=False):
+        """Progres Module dan isi Intake, dibaca terpisah dari sprint (gagal di sini tidak mengganggu halaman sprint)."""
+        now = now or time.time()
+        with self._lock:
+            c = self._ex_cache
+            if c and now - c[0] < (MIN_REFRESH if force else TTL):
+                return c[1]
+            data = self._extras(now)
+            if not data.get("error"):
+                self._ex_cache = (now, data)
+            return data
+
+    def _extras(self, now):
+        st = self.tracker.status()
+        res = {"provider": st["provider"], "generated_at": now, "error": "", "notes": [], "projects": []}
+        if st["provider"] != "plane":
+            res["error"] = "Module dan Intake hanya tersedia untuk Plane."
+            return res
+        if not st["enabled"]:
+            res["error"] = "Plane belum lengkap: isi url, workspace, dan api_key di config / .env."
+            return res
+        ex = self.tracker.extras(today=time.strftime("%Y-%m-%d", time.localtime(now)))
+        if ex is None:
+            res["error"] = "Dimatikan di config (tracker.plane.cycles.enabled: false)."
+            return res
+        try:
+            projects = ex.p.projects()
+        except TrackerError as err:
+            res["error"] = str(err)
+            return res
+        from .extras import MAX_DETAILS
+        for p in projects:
+            name = p.get("name") or p.get("identifier") or ""
+            e = {"project": {k: p.get(k) for k in ("id", "name", "identifier")}, "modules": [], "modules_closed": 0,
+                 "modules_total": 0, "modules_unread": 0, "intake": None, "errors": []}
+            try:
+                mods, closed, total = ex.modules(p)
+                e.update(modules=mods, modules_closed=closed, modules_total=total,
+                         modules_unread=sum(1 for m in mods if m["counts"] is None))
+            except TrackerError as err:
+                e["errors"].append(f"Module {name}: {err}")
+            try:
+                e["intake"] = ex.intake(p)
+            except TrackerError as err:
+                e["errors"].append(f"Intake {name}: {err}")
+            res["projects"].append(e)
+        res["max_details"] = MAX_DETAILS
         return res
 
     def sprint_map(self, now=None):

@@ -690,7 +690,8 @@ class App:
             self.safe_send("<b>MR Pilot</b>\n/status: MR yang menunggu keputusan\n"
                            "/cek: cek GitLab sekarang\n/digest: ringkasan sekarang\n/kuota: pemakaian AI\n"
                            "/keamanan: temuan SAST & secret\n/dora: performa delivery tim\n"
-                           "/delivery: pekerjaan tim minggu ini (/delivery lalu · bulan · bulanlalu)\n\n"
+                           "/delivery: pekerjaan tim minggu ini (/delivery lalu · bulan · bulanlalu)\n"
+                           "/sprint: sprint Plane yang berjalan (progres, tiket perlu perhatian)\n\n"
                            "Kartu MR punya tombol Merge, Tolak, Review ulang, Kirim saran ke MR, dan Buka MR.")
         elif cmd == "/status":
             pend = self.store.by_status("notified", "waiting_bot", "error", "notify_failed")
@@ -714,10 +715,24 @@ class App:
             kind = {"lalu": "last_week", "bulan": "this_month", "bulanlalu": "last_month"}.get(arg, "this_week")
             self._defer(lambda: self.safe_send(self.delivery.text(self.delivery.build(kind),
                                                                   url=self._dash_url("/delivery"))))
+        elif cmd == "/sprint":
+            self._defer(self._send_sprint)
         elif cmd == "/digest":
             self._defer(self.digest.send_digest)
         elif cmd == "/cek":
             self._defer(self._cek_now)
+
+    def _send_sprint(self):
+        """/sprint: angka yang sama dengan halaman Sprint di dashboard (satu SprintBoard, cache 5 menit)."""
+        from .sprint import SprintBoard, sprint_text
+        from .tracker import Tracker
+        try:
+            if getattr(self, "_sprintboard", None) is None:
+                self._sprintboard = SprintBoard(self.cfg, self.store, Tracker(self.cfg, self.store))
+            self.safe_send(sprint_text(self._sprintboard.build(), url=self._dash_url("/sprint")))
+        except Exception as ex:
+            log.exception("/sprint gagal")
+            self.safe_send(f"Gagal membaca sprint: {e(str(ex))}")
 
     def _cek_now(self):
         self.last_poll = time.time()
