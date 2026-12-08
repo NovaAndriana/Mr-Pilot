@@ -113,7 +113,7 @@ def board(session):
 
 
 def test_board_extras_isolate_failures_and_cache():
-    ses = Session({"/projects/": {"results": [PROJ]}, **mod_routes(**{BASE + "/modules/": Resp({}, 403)})})
+    ses = Session({"/projects/": {"results": [PROJ]}, **mod_routes(**{BASE + "/modules/": Resp({}, 500)})})
     b, _ = board(ses)
     r = b.extras(NOON)
     p = r["projects"][0]
@@ -123,6 +123,12 @@ def test_board_extras_isolate_failures_and_cache():
     b.extras(NOON + 5)
     b.extras(NOON + 5, force=True)
     assert len(ses.calls) == n, "cache 5 menit dan muat ulang paksa dibatasi 30 detik"
+
+
+def test_board_extras_skip_project_without_access():
+    ses = Session({"/projects/": {"results": [PROJ]}, **mod_routes(**{BASE + "/modules/": Resp({}, 403)})})
+    r = board(ses)[0].extras(NOON)
+    assert r["projects"] == [] and any("dilewati" in n for n in r["notes"]) and r["error"] == ""
 
 
 def test_board_extras_messages():
