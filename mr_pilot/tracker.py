@@ -459,6 +459,17 @@ class Tracker:
         from .cycles import PlaneCycles
         return PlaneCycles(impl, history=pc.get("history") or 5, view=pc.get("view") or "", today=today)
 
+    def write_enabled(self):
+        """Tulis ke Plane hanya bila Plane lengkap, Cycles menyala, dan tracker.plane.write: true."""
+        impl = self._impl("plane")
+        pc = (self.cfg.get("plane") or {})
+        return bool(impl is not None and impl.configured() and pc.get("write") is True
+                    and (pc.get("cycles") or {}).get("enabled") is not False)
+
+    def forget(self):
+        """Buang cache daftar tiket (dipakai setelah MR Pilot menulis ke Plane)."""
+        self._cache.clear()
+
     def extras(self, today=None):
         """Modules dan Intake Plane (hanya membaca); None bila bukan Plane atau Cycles dimatikan."""
         impl = self._impl("plane")

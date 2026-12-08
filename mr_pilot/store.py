@@ -85,6 +85,9 @@ class Store:
             CREATE INDEX IF NOT EXISTS ix_csnap_cycle ON cycle_snapshots(cycle_id, day);
             CREATE TABLE IF NOT EXISTS cycle_membership(
                 day TEXT, cycle_id TEXT, key TEXT, grp TEXT, estimate REAL, PRIMARY KEY(day, cycle_id, key));
+            CREATE TABLE IF NOT EXISTS plane_writes(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, action TEXT, project_id TEXT, title TEXT,
+                detail TEXT, ok INTEGER, message TEXT);
             CREATE TABLE IF NOT EXISTS dora_incidents(
                 key TEXT PRIMARY KEY, project_id INTEGER, project TEXT, title TEXT, created_at REAL,
                 closed_at REAL, web_url TEXT);
@@ -253,6 +256,18 @@ class Store:
                                   (time.time(), type_, mr_key, title, detail, level))
             self.db.commit()
             return cur.lastrowid
+
+    def add_plane_write(self, action, project_id, title, detail, ok, message):
+        with self.lock:
+            self.db.execute("INSERT INTO plane_writes(ts,action,project_id,title,detail,ok,message) VALUES(?,?,?,?,?,?,?)",
+                            (time.time(), action, project_id, title, detail, 1 if ok else 0, message))
+            self.db.commit()
+
+    def plane_writes(self, limit=20):
+        with self.lock:
+            rows = self.db.execute("SELECT id,ts,action,title,ok,message FROM plane_writes ORDER BY id DESC LIMIT ?",
+                                   (limit,)).fetchall()
+        return [dict(r) for r in rows]
 
     def events_after(self, after_id=0, limit=50):
         with self.lock:
