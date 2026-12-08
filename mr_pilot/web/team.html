@@ -254,6 +254,7 @@ function render() {
 }
 
 async function load(force) {
+  if (!st.data) $("#msg").innerHTML = '<div class="banner">Memuat data dari Plane dan GitLab… untuk project dengan ribuan tiket pembacaan pertama bisa beberapa menit; sesudahnya disimpan 5 menit.</div>';
   try {
     st.data = await api(`/api/team?${st.days === "s" ? "sprint=1" : "days=" + st.days}` + (st.team ? "&team=" + encodeURIComponent(st.team) : ""));
     render();

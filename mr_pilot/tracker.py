@@ -344,6 +344,7 @@ class Plane:
         out, cutoff = [], time.time() - lookback_days * 86400
         for p in self.projects():
             pid = p.get("id")
+            t0, before = time.time(), len(out)
             params = {"expand": "assignees,state", "per_page": 100, "order_by": "-updated_at"}
             try:
                 rows = self._paged(f"{self._base()}/projects/{pid}/work-items/", params)
@@ -357,6 +358,8 @@ class Plane:
                     out.append(it)
                 if len(out) >= max_items:
                     return out
+            log.info("Plane %s: %d tiket dari %d baris dibaca dalam %.1f detik", p.get("identifier") or p.get("name"),
+                     len(out) - before, len(rows), time.time() - t0)
         return out
 
     def ping(self):
