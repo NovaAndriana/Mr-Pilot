@@ -9,6 +9,7 @@ import threading
 import time
 from datetime import date, timedelta
 
+from .cycles import is_forbidden
 from .tracker import TrackerError
 
 log = logging.getLogger("mr_pilot.sprint")
@@ -268,6 +269,10 @@ class SprintBoard:
         res["today"] = today
         for msg in ov["errors"]:
             res["notes"].append(msg)
+        if ov.get("skipped"):
+            res["skipped"] = ov["skipped"]
+            res["notes"].append(f"{len(ov['skipped'])} project dilewati karena akunmu tidak punya akses ke Cycles-nya "
+                                f"({', '.join(ov['skipped'])}). Batasi dengan tracker.plane.projects bila tidak perlu.")
         for e in ov["projects"]:
             cur = []
             for c in e["current"]:
@@ -315,6 +320,7 @@ class SprintBoard:
             res["error"] = str(err)
             return res
         from .extras import MAX_DETAILS
+        forb = []
         for p in projects:
             name = p.get("name") or p.get("identifier") or ""
             e = {"project": {k: p.get(k) for k in ("id", "name", "identifier")}, "modules": [], "modules_closed": 0,
@@ -324,12 +330,19 @@ class SprintBoard:
                 e.update(modules=mods, modules_closed=closed, modules_total=total,
                          modules_unread=sum(1 for m in mods if m["counts"] is None))
             except TrackerError as err:
-                e["errors"].append(f"Module {name}: {err}")
+                if not is_forbidden(err):
+                    e["errors"].append(f"Module {name}: {err}")
+                else:
+                    forb.append(name)
+                    continue                 # bukan anggota project ini: lewati seluruhnya
             try:
                 e["intake"] = ex.intake(p)
             except TrackerError as err:
-                e["errors"].append(f"Intake {name}: {err}")
+                if not is_forbidden(err):
+                    e["errors"].append(f"Intake {name}: {err}")
             res["projects"].append(e)
+        if forb:
+            res["notes"].append(f"{len(forb)} project dilewati karena akunmu tidak punya akses ({', '.join(forb)}).")
         res["max_details"] = MAX_DETAILS
         return res
 

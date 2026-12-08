@@ -267,3 +267,16 @@ def test_probe_flags_missing_cycles_feature_and_hidden_cycles():
             {"results": [cyc("c60", "Sprint 60", "2026-12-07", "2026-12-18"), cyc("c59", "Sprint 59", "2026-11-23", "2026-12-04")]}
     res = pc(Session(routes(**{"/projects/p1/cycles/": lst}))).probe()
     assert any("isi tracker.plane.cycles.view: all" in i for _, _, i in res)
+
+
+def test_forbidden_project_is_skipped_quietly_not_an_error():
+    from mr_pilot.cycles import is_forbidden
+    other = {"id": "p2", "name": "Sales", "identifier": "SAL"}
+    r = routes(**{"/projects/": {"results": [PROJ, other]}, "/projects/p2/cycles/": Resp({}, 403)})
+    ov = pc(Session(r)).overview()
+    assert [e["project"]["id"] for e in ov["projects"]] == ["p1"]
+    assert ov["skipped"] == ["Sales"] and ov["errors"] == []
+    assert is_forbidden("Plane menolak kunci/token (HTTP 403). Cek") and not is_forbidden("HTTP 404")
+    probe = pc(Session(r)).probe()
+    assert any(lv == "warn" and "bukan anggota" in info for lv, _, info in probe)
+    assert not any(lv == "bad" for lv, _, _ in probe)

@@ -73,6 +73,11 @@ def cycle_status(start, end, today):
     return "current"
 
 
+def is_forbidden(ex):
+    """Plane menjawab 403: akun/API key ini bukan anggota project itu (project lain di workspace yang sama)."""
+    return "HTTP 403" in str(ex)
+
+
 def _is_404(ex):
     return "404" in str(ex) or "tidak ditemukan" in str(ex)
 
@@ -187,13 +192,16 @@ class PlaneCycles:
         """{projects: [{project, cycles, current, upcoming, recent}], errors: [str]}.
 
         Current cycles get counts + tickets; recent finished cycles get counts once (kept as 'final' in the store)."""
-        res = {"projects": [], "errors": []}
+        res = {"projects": [], "errors": [], "skipped": []}
         for p in self.p.projects():
             pname = p.get("name") or p.get("identifier") or ""
             try:
                 cycles = self.list(p)
             except TrackerError as ex:
-                res["errors"].append(f"{pname}: {ex}")
+                if is_forbidden(ex):         # bukan anggota project ini: dilewati, bukan error
+                    res["skipped"].append(pname)
+                else:
+                    res["errors"].append(f"{pname}: {ex}")
                 continue
             cur = [c for c in cycles if c["status"] == "current"]
             up = [c for c in cycles if c["status"] == "upcoming"][:2]
@@ -250,7 +258,11 @@ class PlaneCycles:
             try:
                 cycles = self.list(pr)
             except TrackerError as ex:
-                res.append(("bad", label, f"cycles tidak terbaca: {ex} (apakah fitur Cycles aktif di project ini?)"))
+                if is_forbidden(ex):
+                    res.append(("warn", label, "akunmu bukan anggota project ini (HTTP 403); dilewati. "
+                                               "Batasi dengan tracker.plane.projects bila tidak perlu."))
+                else:
+                    res.append(("bad", label, f"cycles tidak terbaca: {ex} (apakah fitur Cycles aktif di project ini?)"))
                 continue
             by, api = {}, {}
             for c in cycles:
