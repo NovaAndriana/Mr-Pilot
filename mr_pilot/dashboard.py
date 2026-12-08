@@ -764,8 +764,14 @@ class _Handler(BaseHTTPRequestHandler):
             n = dl.carry_over(day or "")
             return self._send(200, {**dl.day(day), "carried": n})
         if method == "POST" and path == "/api/daily/pull":
-            res = dl.pull_tracker(day, bool(body.get("force", True)))
-            self.app.store.add_event("daily", f"Task ditarik dari {res['provider']}",
+            keys = None
+            if body.get("sprint"):
+                sm = self.app.sprintboard.sprint_map()
+                keys = [k for k, v in sm["map"].items() if v.get("st") == "current"]
+                if not keys:
+                    raise ValueError(sm["error"] or "Tidak ada sprint berjalan di Plane (atau sprint-nya masih kosong).")
+            res = dl.pull_tracker(day, bool(body.get("force", True)), keys)
+            self.app.store.add_event("daily", f"Task {'sprint berjalan ' if keys is not None else ''}ditarik dari {res['provider']}",
                                      f"{res['created']} baru, {res['existing']} sudah ada")
             return self._send(200, {**dl.day(day), "pulled": res})
         if method == "PUT" and path == "/api/daily/statuses":

@@ -424,7 +424,7 @@ class Daily:
                 out[t] = v
         return out
 
-    def pull_tracker(self, day=None, force=False):
+    def pull_tracker(self, day=None, force=False, only_keys=None):
         """Create Daily tasks for the team's Jira/Plane items that are not in Daily yet (one per PIC), and keep
         each ticket's tracker state so the page can compare it with what the PIC reports."""
         if not self.tracker:
@@ -444,6 +444,11 @@ class Daily:
         res = {"provider": st["label"], "created": 0, "existing": 0, "skipped": 0, "unmatched": 0, "people": {}}
         matched = self.tracker.team_items(members, force)
         res["unmatched"] = len(self.tracker.items()) - len(matched)
+        if only_keys is not None:           # hanya tiket di sprint berjalan
+            only = {str(k).upper() for k in only_keys}
+            have = {(it.get("key") or "").upper() for it, _ in matched}
+            res["sprint_total"], res["sprint_without_pic"] = len(only), sorted(only - have)
+            matched = [(it, who) for it, who in matched if (it.get("key") or "").upper() in only]
         for it, who in matched:
             key = (it.get("key") or "").upper()
             if not _KEY.fullmatch(key) or it["group"] == "cancelled":
