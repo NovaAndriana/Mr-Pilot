@@ -90,6 +90,7 @@ DEFAULTS = {
         "jira": {"url": "", "flavor": "auto", "auth": "auto", "email": "", "token": "", "projects": [],
                  "jql": "", "verify_ssl": True},
         "plane": {"url": "", "web_url": "", "workspace": "", "api_key": "", "projects": [], "verify_ssl": True,
+                  "write": False,   # izinkan MR Pilot menulis ke Plane (buat sprint, isi sprint); tiap perubahan tetap harus dikonfirmasi
                   "cycles": {"enabled": True, "history": 5, "view": "", "capacity": {}, "days_off": {},
                              "max_estimate": 0}},   # sprint (Cycles): jumlah cycle riwayat, filter cycle_view
     },
@@ -397,6 +398,8 @@ def validate(cfg):
             node[k] = v
         if isinstance(node.get("verify_ssl"), str):
             node["verify_ssl"] = node["verify_ssl"].strip().lower() in ("true", "1", "yes", "on")
+    w = tk["plane"].get("write", False)
+    tk["plane"]["write"] = (w.strip().lower() in ("true", "1", "yes", "on")) if isinstance(w, str) else bool(w)
     pc = tk["plane"].get("cycles")
     pc = pc if isinstance(pc, dict) else {}
     pc = {**DEFAULTS["tracker"]["plane"]["cycles"], **pc}

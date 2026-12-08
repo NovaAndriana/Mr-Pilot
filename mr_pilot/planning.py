@@ -113,7 +113,8 @@ class Planner:
     def _build(self, now):
         base = self.sprints.build(now)
         res = {"provider": base.get("provider"), "label": base.get("label"), "generated_at": now, "error": base.get("error", ""),
-               "notes": list(base.get("notes") or []), "projects": [], "unit": "tiket"}
+               "notes": list(base.get("notes") or []), "projects": [], "unit": "tiket",
+               "write": bool(self.tracker.write_enabled())}
         if res["error"]:
             return res
         raw = self.sprints.raw

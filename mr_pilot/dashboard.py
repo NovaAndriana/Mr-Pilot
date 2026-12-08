@@ -368,6 +368,22 @@ class Dashboard:
         return self._planner
 
     @property
+    def planewrite(self):
+        if getattr(self, "_planewrite", None) is None:
+            from .planewrite import PlaneWrite
+
+            def changed():                       # setelah menulis, semua tampilan sprint harus membaca ulang dari Plane
+                self.tracker.forget()
+                for name in ("_sprintboard", "_planner"):
+                    obj = getattr(self, name, None)
+                    if obj is not None:
+                        obj._cache = None
+                        if hasattr(obj, "_ex_cache"):
+                            obj._ex_cache = None
+            self._planewrite = PlaneWrite(self.tracker, self.store, changed)
+        return self._planewrite
+
+    @property
     def sprintboard(self):
         if getattr(self, "_sprintboard", None) is None:
             from .sprint import SprintBoard
@@ -570,6 +586,8 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(200, self.app.sprintboard.extras(force=(q.get("refresh") or [""])[0] == "1"))
             if u.path == "/api/sprint/plan":
                 return self._send(200, self.app.planner.build(force=(q.get("refresh") or [""])[0] == "1"))
+            if u.path == "/api/sprint/write/log":
+                return self._send(200, {"enabled": self.app.planewrite.enabled(), "log": self.app.store.plane_writes(20)})
             if u.path == "/api/sprint/map":
                 return self._send(200, self.app.sprintboard.sprint_map())
             if u.path == "/api/sprint":
@@ -677,6 +695,8 @@ class _Handler(BaseHTTPRequestHandler):
                 which = "sec" if "security" in u.path else "dora"
                 self.app.store.kv_set(f"{which}_sync_request", time.time())
                 return self._send(202, {"ok": True, "message": "Sinkronisasi dijadwalkan, biasanya selesai dalam 1 menit."})
+            if u.path.startswith("/api/sprint/write/"):
+                return self._plane_write(method, u.path, body)
             if u.path.startswith("/api/daily/"):
                 return self._daily_mutate(method, u.path, body)
             if u.path.startswith("/api/tracker"):
@@ -692,6 +712,25 @@ class _Handler(BaseHTTPRequestHandler):
             log.exception("dashboard %s %s", method, u.path)
             return self._send(500, {"error": redact(ex)[:300]})
         self._send(404, {"error": "not found"})
+
+    # ------------------------------------------------------------ tulis ke Plane
+    def _plane_write(self, method, path, body):
+        """Dua langkah: pratinjau (hanya membaca) lalu terapkan dengan token pratinjau. Ditolak bila belum dinyalakan."""
+        from .planewrite import WriteRefused
+        pw = self.app.planewrite
+        if method != "POST" or path not in ("/api/sprint/write/preview", "/api/sprint/write/apply"):
+            return self._send(404, {"error": "not found"})
+        try:
+            if path.endswith("/preview"):
+                return self._send(200, pw.preview(body))
+            return self._send(200, pw.apply(body.get("token")))
+        except WriteRefused as ex:
+            return self._send(400, {"error": str(ex)})
+        except Exception as ex:
+            from .tracker import TrackerError
+            if isinstance(ex, TrackerError):
+                return self._send(200, {"ok": False, "message": str(ex), "blocked": [str(ex)]})
+            raise
 
     # ------------------------------------------------------------ daily
     def _daily_mutate(self, method, path, body):

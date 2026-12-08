@@ -66,7 +66,7 @@
 
 <main class="wrap">
   <div class="hero-line"><span class="hero-text" style="font-size:26px">Planning</span></div>
-  <p class="hero-sub">Menyusun isi sprint berikutnya dari <span id="prov">Plane</span>: sisa sprint berjalan, kandidat dari backlog, dan beban per orang. Susunan di halaman ini hanya hitungan di layar dan tersimpan di browser ini. Tidak ada yang ditulis ke Plane.</p>
+  <p class="hero-sub">Menyusun isi sprint berikutnya dari <span id="prov">Plane</span>: sisa sprint berjalan, kandidat dari backlog, dan beban per orang. Susunan di halaman ini hanya hitungan di layar dan tersimpan di browser ini. <span id="ro-note">Tidak ada yang ditulis ke Plane.</span></p>
 
   <div class="filters">
     <div class="seg" id="f-project" role="group" aria-label="Project"></div>
@@ -75,6 +75,14 @@
 
   <div id="msg"></div>
   <div id="view" hidden>
+    <div class="panel" id="wpanel" hidden style="margin-bottom:24px">
+      <div class="panel-h"><h2>Tulis ke Plane</h2><span class="muted" style="font-size:13px">selalu pratinjau dulu, lalu kamu yang menekan Terapkan</span></div>
+      <div class="panel-b">
+        <div style="display:flex;gap:8px;flex-wrap:wrap" id="wbtns"></div>
+        <p class="muted" style="font-size:13px;margin:10px 0 0" id="wnote"></p>
+        <div id="wlog" style="margin-top:12px;font-size:13px"></div>
+      </div>
+    </div>
     <div class="metrics six" id="metrics"></div>
 
     <div class="panel" style="margin-bottom:24px">
@@ -101,6 +109,12 @@
     <div class="panel-b" style="font-size:13px;color:var(--ink-2)" id="how"></div>
   </div>
 </main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="wdrawer" hidden role="dialog" aria-modal="true" aria-labelledby="w-title">
+  <div class="drawer-h"><h3 id="w-title">Tulis ke Plane</h3><button class="icon-btn close" style="margin-left:auto" aria-label="Tutup">✕</button></div>
+  <div class="drawer-b" id="w-body"></div>
+</aside>
 
 <script src="/static/common.js"></script>
 <script>
@@ -214,7 +228,7 @@ function renderHow(p) {
     <p style="margin:0 0 8px"><strong>Sisa sprint berjalan</strong> = tiket yang belum Done dan belum Cancelled di sprint sekarang. Ikut usulan secara otomatis; keluarkan yang tidak mau dibawa.</p>
     <p style="margin:0 0 8px"><strong>Kapasitas</strong> dihitung dalam jumlah tiket: angka manual dari config bila ada, kalau tidak rata-rata tiket Done per orang di 3 sprint selesai terakhir, dikurangi hari libur (<span class="mono">days_off</span>) secara proporsional terhadap hari kerja sprint. Tiket dihitung ke assignee saat ini. Tanpa dasar, kapasitas dikosongkan, tidak ditebak. Estimasi Plane belum dipakai untuk kapasitas.</p>
     <p style="margin:0 0 8px"><strong>Peringatan</strong>: tanpa PIC, tanpa estimasi, terlalu besar (hanya bila <span class="mono">max_estimate</span> diisi), dan jatuh tempo sebelum sprint dimulai. Ketergantungan antar tiket belum dibaca karena endpoint relasinya belum diperiksa.</p>
-    <p style="margin:0"><strong>Penting</strong>: susunan ini tidak dikirim ke Plane. Tombol Tambah dan Keluarkan hanya mengubah hitungan di layar ini (tersimpan di browser ini saja).${w && w.estimated ? " Sprint berikutnya belum dibuat di Plane, jadi tanggalnya perkiraan: hari kerja pertama setelah sprint berjalan, dengan panjang yang sama." : ""}</p>`;
+    <p style="margin:0"><strong>Penting</strong>: tombol Tambah dan Keluarkan hanya mengubah hitungan di layar ini (tersimpan di browser ini saja). ${st.data && st.data.write ? "Yang dikirim ke Plane hanya lewat panel Tulis ke Plane: pratinjau dulu, lalu Terapkan. Tiket yang sudah ada di sprint lain tidak dipindahkan diam-diam, dan hasilnya dibaca ulang dari Plane." : "Menulis ke Plane sedang mati (tracker.plane.write: false)."}${w && w.estimated ? " Sprint berikutnya belum dibuat di Plane, jadi tanggalnya perkiraan: hari kerja pertama setelah sprint berjalan, dengan panjang yang sama." : ""}</p>`;
 }
 
 function render() {
@@ -232,7 +246,7 @@ function render() {
   $("#view").hidden = !ok;
   renderHow(p);
   if (!ok) return;
-  renderMetrics(p); renderCapacity(p); renderCands(p); renderProp(p);
+  renderMetrics(p); renderCapacity(p); renderCands(p); renderProp(p); renderWrite(p);
 }
 
 async function load(force) {
@@ -261,9 +275,95 @@ $("#copy").onclick = async () => {
   try { await navigator.clipboard.writeText(txt); $("#copy").textContent = "Tersalin"; } catch (e) { $("#copy").textContent = "Gagal menyalin"; }
   setTimeout(() => { $("#copy").textContent = "Salin daftar usulan"; }, 2000);
 };
+
+// ---------------------------------------------------------------- tulis ke Plane (pratinjau, lalu Terapkan)
+const W = { token: "", busy: false };
+function nextName(cur) { const m = /^(.*?)(\d+)\s*$/.exec(cur || ""); return m ? m[1] + (Number(m[2]) + 1) : ""; }
+function openW(title) { $("#w-body").innerHTML = ""; $("#w-title").textContent = title; $("#wdrawer").hidden = false; $("#scrim").hidden = false; }
+function closeW() { $("#wdrawer").hidden = true; $("#scrim").hidden = true; W.token = ""; }
+function ul(list, cls) { return list && list.length ? `<ul class="${cls || ""}">${list.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""; }
+
+function renderWrite(p) {
+  const on = !!st.data.write;
+  $("#ro-note").textContent = on ? "Menulis ke Plane hanya lewat panel Tulis ke Plane, dan selalu menunggu tombol Terapkan darimu." : "Tidak ada yang ditulis ke Plane.";
+  $("#wpanel").hidden = !on;
+  if (!on) return;
+  const w = p.window, cur = p.current, n = proposal(p).added.length, b = [];
+  if (!w.exists) b.push(`<button class="btn sm" data-w="create">Buat sprint berikutnya di Plane…</button>`);
+  else {
+    b.push(`<button class="btn sm" data-w="add"${n ? "" : " disabled"}>Masukkan ${n} tiket pilihan ke ${esc(w.name)}…</button>`);
+    if (cur && p.carry.length) b.push(`<button class="btn sm" data-w="transfer">Pindahkan sisa ${esc(cur.name)} ke ${esc(w.name)}…</button>`);
+  }
+  $("#wbtns").innerHTML = b.join("");
+  $("#wnote").textContent = st.drop.size && w.exists ? "Catatan: 'Pindahkan sisa' memindahkan semua tiket yang belum selesai; tiket yang kamu keluarkan di layar ini tetap ikut pindah di Plane." : "";
+}
+
+async function loadLog() {
+  try {
+    const r = await api("/api/sprint/write/log");
+    $("#wlog").innerHTML = r.log.length ? "<strong>Riwayat terakhir</strong>" + ul(r.log.slice(0, 5).map(x => `${new Date(x.ts * 1000).toLocaleString("id-ID")} · ${x.ok ? "berhasil" : "GAGAL"} · ${x.title}`)) : "";
+  } catch (e) { /* riwayat hanya tambahan */ }
+}
+
+function createForm(p) {
+  const w = p.window;
+  openW("Buat sprint di Plane");
+  $("#w-body").innerHTML = `<p class="muted" style="margin-top:0;font-size:13px">Project ${esc(p.project.name)}. Tanggal sudah diisi dari perkiraan sprint berikutnya; ubah bila perlu. Belum ada yang dikirim sampai kamu menekan Terapkan.</p>
+    <div class="form2"><div class="fld wide"><label>Nama sprint</label><input id="w-name" value="${esc(nextName(p.current && p.current.name))}"></div>
+    <div class="fld"><label>Mulai</label><input id="w-start" type="date" value="${esc(w.start)}"></div>
+    <div class="fld"><label>Selesai</label><input id="w-end" type="date" value="${esc(w.end)}"></div></div>
+    <div style="margin-top:14px"><button class="btn sm" id="w-go">Pratinjau</button></div><div id="w-out" style="margin-top:14px"></div>`;
+  $("#w-go").onclick = () => wPreview({ action: "create_cycle", project_id: p.project.id, name: $("#w-name").value, start: $("#w-start").value, end: $("#w-end").value });
+}
+
+async function wPreview(args) {
+  W.token = "";
+  const out = $("#w-out") || $("#w-body");
+  out.innerHTML = '<span class="muted">Memeriksa keadaan terbaru di Plane…</span>';
+  try {
+    const r = await api("/api/sprint/write/preview", { method: "POST", body: JSON.stringify(args) });
+    W.token = r.token || "";
+    out.innerHTML = `<h4 style="margin-top:0">${esc(r.title || "Pratinjau")}</h4>${ul(r.lines)}
+      ${r.skipped && r.skipped.length ? `<h4>Dilewati</h4>${ul(r.skipped)}` : ""}
+      ${r.warnings && r.warnings.length ? `<h4>Perhatian</h4>${ul(r.warnings)}` : ""}
+      ${r.blocked && r.blocked.length ? `<div class="banner err" role="alert"><strong>Tidak bisa diterapkan:</strong>${ul(r.blocked)}</div>` : ""}
+      ${r.message ? `<div class="banner err" role="alert">${esc(r.message)}</div>` : ""}
+      <div style="display:flex;gap:8px;margin-top:14px"><button class="btn sm" id="w-apply"${r.token ? "" : " disabled"}>Terapkan ke Plane</button><button class="btn ghost sm" id="w-cancel">Batal</button></div>
+      <p class="muted" style="font-size:12px;margin-top:8px">${r.token ? "Ini mengubah data di Plane. Pratinjau berlaku 10 menit dan hanya bisa dipakai sekali." : ""}</p>`;
+    $("#w-cancel").onclick = closeW;
+    if (r.token) $("#w-apply").onclick = wApply;
+  } catch (e) { out.innerHTML = `<div class="banner err" role="alert">${esc(e.message)}</div>`; }
+}
+
+async function wApply() {
+  if (W.busy || !W.token) return;
+  W.busy = true; $("#w-apply").disabled = true;
+  const out = $("#w-out") || $("#w-body");
+  try {
+    const r = await api("/api/sprint/write/apply", { method: "POST", body: JSON.stringify({ token: W.token }) });
+    W.token = "";
+    out.innerHTML = `<div class="banner${r.ok ? "" : " err"}" role="status"><strong>${r.ok ? "Berhasil" : (r.uncertain ? "Hasil tidak pasti" : "Gagal")}.</strong> ${esc(r.message || "")}</div>
+      ${ul(r.verify)}${r.warnings && r.warnings.length ? `<h4>Perhatian</h4>${ul(r.warnings)}` : ""}
+      <div style="margin-top:14px"><button class="btn sm" id="w-close">Tutup</button></div>`;
+    $("#w-close").onclick = closeW;
+    await load(true); loadLog();
+  } catch (e) { W.token = ""; out.innerHTML = `<div class="banner err" role="alert">${esc(e.message)}</div><div style="margin-top:14px"><button class="btn sm" id="w-close">Tutup</button></div>`; $("#w-close").onclick = closeW; }
+  finally { W.busy = false; }
+}
+
+$("#wbtns").onclick = e => {
+  const b = e.target.closest("[data-w]"); if (!b || b.disabled) return;
+  const p = proj(), pr = proposal(p);
+  if (b.dataset.w === "create") createForm(p);
+  else if (b.dataset.w === "add") { openW("Masukkan tiket ke sprint"); wPreview({ action: "add_items", project_id: p.project.id, cycle_id: p.window.id, keys: pr.added.map(r => r.key) }); }
+  else { openW("Pindahkan sisa sprint"); wPreview({ action: "transfer", project_id: p.project.id, from_id: p.current.id, to_id: p.window.id }); }
+};
+$("#scrim").onclick = closeW;
+$("#wdrawer .close").onclick = closeW;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#wdrawer").hidden) closeW(); });
 $("#reload").onclick = () => load(true);
 initTheme(render);
-load();
+load().then(loadLog);
 setInterval(() => load(), 5 * 60 * 1000);
 </script>
 </body>
