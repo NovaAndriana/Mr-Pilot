@@ -1,6 +1,5 @@
 """Tulis ke Plane (fase 6): dimatikan secara default, pratinjau lalu terapkan, token sekali pakai, tidak memindahkan
 tiket diam-diam, pembacaan ulang, penolakan 403/400/5xx, dan jejak audit. Plane dipalsukan dengan keadaan yang berubah."""
-import copy
 import os
 import sys
 
