@@ -85,6 +85,8 @@ class Store:
             CREATE INDEX IF NOT EXISTS ix_csnap_cycle ON cycle_snapshots(cycle_id, day);
             CREATE TABLE IF NOT EXISTS cycle_membership(
                 day TEXT, cycle_id TEXT, key TEXT, grp TEXT, estimate REAL, PRIMARY KEY(day, cycle_id, key));
+            CREATE TABLE IF NOT EXISTS plane_mirror(
+                pid TEXT, uid TEXT, item TEXT, updated REAL, PRIMARY KEY(pid, uid));
             CREATE TABLE IF NOT EXISTS plane_writes(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, action TEXT, project_id TEXT, title TEXT,
                 detail TEXT, ok INTEGER, message TEXT);
@@ -256,6 +258,29 @@ class Store:
                                   (time.time(), type_, mr_key, title, detail, level))
             self.db.commit()
             return cur.lastrowid
+
+    # Salinan lokal tiket Plane per project: pembacaan berikutnya hanya mengambil tiket yang berubah.
+    def mirror_load(self, pid):
+        with self.lock:
+            rows = self.db.execute("SELECT item FROM plane_mirror WHERE pid=?", (pid,)).fetchall()
+        return [json.loads(r[0]) for r in rows]
+
+    def mirror_save(self, pid, items, replace=False):
+        with self.lock:
+            if replace:
+                self.db.execute("DELETE FROM plane_mirror WHERE pid=?", (pid,))
+            self.db.executemany("INSERT OR REPLACE INTO plane_mirror VALUES(?,?,?,?)",
+                                [(pid, it["uid"], json.dumps(it, ensure_ascii=False), it.get("updated") or 0) for it in items])
+            self.db.commit()
+
+    def mirror_state(self, pid):
+        try:
+            return json.loads(self.kv_get(f"pmirror:{pid}") or "{}")
+        except ValueError:
+            return {}
+
+    def mirror_set_state(self, pid, state):
+        self.kv_set(f"pmirror:{pid}", json.dumps(state))
 
     def add_plane_write(self, action, project_id, title, detail, ok, message):
         with self.lock:

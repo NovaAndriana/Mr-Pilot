@@ -9,6 +9,7 @@ Read-only: MR Pilot never changes anything in Jira or Plane.
 import json
 import logging
 import re
+import threading
 import time
 from datetime import datetime
 
@@ -244,8 +245,8 @@ class Jira:
 class Plane:
     label = "Plane"
 
-    def __init__(self, cfg, session):
-        self.c, self.s = cfg or {}, session
+    def __init__(self, cfg, session, store=None):
+        self.c, self.s, self.store = cfg or {}, session, store
         self.url = str(self.c.get("url") or "").rstrip("/")
         self.web = str(self.c.get("web_url") or "").rstrip("/") or self.url
         self.ws = str(self.c.get("workspace") or "").strip().strip("/")
@@ -270,16 +271,22 @@ class Plane:
     def _results(data):
         return data if isinstance(data, list) else (data.get("results") or [])
 
-    def _paged(self, url, params=None, max_pages=40):
-        params, out, cursor = dict(params or {}), [], None
+    def _pages(self, url, params=None, max_pages=40):
+        """Satu halaman hasil per iterasi, supaya pembaca bisa berhenti lebih awal."""
+        params, cursor = dict(params or {}), None
         for _ in range(max_pages):
             if cursor:
                 params["cursor"] = cursor
             data = _get(self.s, url, self._h(), params, self.verify, "Plane")
-            out += self._results(data)
+            yield self._results(data)
             if isinstance(data, list) or not data.get("next_page_results") or not data.get("next_cursor"):
-                break
+                return
             cursor = data["next_cursor"]
+
+    def _paged(self, url, params=None, max_pages=40):
+        out = []
+        for page in self._pages(url, params, max_pages):
+            out += page
         return out
 
     def projects(self):
@@ -340,7 +347,60 @@ class Plane:
         it["uid"] = str(w.get("id") or "")
         return it
 
+    FULL_EVERY = 86400        # bacaan penuh ulang tiap 24 jam (menangkap tiket yang dihapus)
+    OVERLAP = 300             # bacaan bertahap mundur 5 menit dari sinkronisasi terakhir (tanpa celah)
+    MAX_PAGES = 80            # 8000 tiket per project
+
+    def _work_pages(self, pid, params):
+        """Halaman work item satu project; jatuh ke path lama /issues/ pada Plane versi lama."""
+        for name in ("work-items", "issues"):
+            gen = self._pages(f"{self._base()}/projects/{pid}/{name}/", params, self.MAX_PAGES)
+            try:
+                first = next(gen, None)
+            except TrackerError as ex:
+                if name == "work-items" and ("404" in str(ex) or "tidak ditemukan" in str(ex)):
+                    continue
+                raise
+            if first is not None:
+                yield first
+                yield from gen
+            return
+
+    def _project_items(self, p):
+        """Semua tiket satu project dari salinan lokal. Pertama kali (dan tiap 24 jam) dibaca penuh; selebihnya hanya
+        tiket yang berubah sejak sinkronisasi terakhir (urutan -updated_at, berhenti saat melewati batas)."""
+        pid, now = str(p.get("id")), time.time()
+        st = self.store.mirror_state(pid)
+        params = {"expand": "assignees,state", "per_page": 100, "order_by": "-updated_at"}
+        full = (not st.get("sync") or now - st.get("full", 0) > self.FULL_EVERY or not self.store.mirror_load(pid))
+        got, rows, edge, ordered, prev = [], 0, (st.get("sync") or 0) - self.OVERLAP, True, None
+        for page in self._work_pages(pid, params):
+            rows += len(page)
+            stop = False
+            for w in page:
+                it = self.item_from_row(w, p)
+                got.append(it)
+                u = it.get("updated")
+                if u and prev and u > prev + 1:
+                    ordered = False             # urutan tidak dihormati Plane ini: jangan berhenti lebih awal
+                prev = u or prev
+                if u and u < edge:
+                    stop = True
+            if stop and not full and ordered:
+                break
+        if not ordered and not full:
+            full = True                         # simpan sebagai bacaan penuh, apa adanya
+            self.store.mirror_save(pid, got, replace=True)
+        else:
+            self.store.mirror_save(pid, got, replace=full)
+        self.store.mirror_set_state(pid, {"full": now if full else st.get("full", now), "sync": now})
+        log.info("Plane %s: %s, %d baris dibaca, %d tiket tersalin", p.get("identifier") or p.get("name"),
+                 "penuh" if full else "bertahap", rows, len(got))
+        return self.store.mirror_load(pid)
+
     def fetch(self, lookback_days=7, max_items=3000):
+        if self.store is not None:
+            return self._fetch_mirrored(lookback_days, max_items)
         out, cutoff = [], time.time() - lookback_days * 86400
         for p in self.projects():
             pid = p.get("id")
@@ -362,6 +422,26 @@ class Plane:
                      len(out) - before, len(rows), time.time() - t0)
         return out
 
+    def _fetch_mirrored(self, lookback_days, max_items):
+        out, cutoff = [], time.time() - lookback_days * 86400
+        for p in self.projects():
+            t0 = time.time()
+            try:
+                items = self._project_items(p)
+            except TrackerError as ex:
+                if "HTTP 403" in str(ex):        # bukan anggota project ini: lewati, jangan gagalkan yang lain
+                    log.info("Plane %s dilewati: tidak ada akses (HTTP 403)", p.get("identifier") or p.get("name"))
+                    continue
+                raise
+            for it in items:
+                if cutoff and it["group"] in ("done", "cancelled") and it.get("updated") and it["updated"] < cutoff:
+                    continue
+                out.append(it)
+                if len(out) >= max_items:
+                    return out
+            log.debug("Plane %s selesai dalam %.1f detik", p.get("identifier"), time.time() - t0)
+        return out
+
     def ping(self):
         n = len(self._paged(f"{self._base()}/projects/", {"per_page": 100}, max_pages=1))
         return f"{n} project"
@@ -374,6 +454,7 @@ class Tracker:
         self.store = store
         self.session = session or requests.Session()
         self._cache = {}
+        self._fetch_lock = threading.Lock()   # satu pembacaan pada satu waktu; yang lain menunggu dan memakai hasilnya
 
     def provider(self):
         v = (self.store.kv_get("tracker_provider") or self.cfg.get("provider") or "jira").lower()
@@ -391,7 +472,7 @@ class Tracker:
         if name == "jira":
             return Jira(self.cfg.get("jira"), self.session)
         if name == "plane":
-            return Plane(self.cfg.get("plane"), self.session)
+            return Plane(self.cfg.get("plane"), self.session, self.store)
         return None
 
     def label(self):
@@ -434,8 +515,13 @@ class Tracker:
         hit = self._cache.get((cur, days))
         if hit and not force and time.time() - hit[0] < ttl:
             return [dict(i) for i in hit[1]]
-        items = impl.fetch(days)
-        self._cache[(cur, days)] = (time.time(), items)
+        started = time.time()
+        with self._fetch_lock:
+            hit = self._cache.get((cur, days))
+            if hit and hit[0] >= started:                # pembacaan lain selesai saat kita menunggu: pakai itu
+                return [dict(i) for i in hit[1]]
+            items = impl.fetch(days)
+            self._cache[(cur, days)] = (time.time(), items)
         self.record(cur, items)
         return [dict(i) for i in items]
 
