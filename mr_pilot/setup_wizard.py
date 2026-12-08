@@ -447,6 +447,7 @@ def run_doctor(cfg, test_ai=True):
         say(f"{name:<22} {info}", "ok" if ok else "bad")
 
     print(f"{C['b']}MR Pilot doctor{C['x']}")
+    say(f"{'File config':<22} {cfg.get('_config_path') or '-'}", "ok")
     g = cfg["gitlab"]
     ok, info = check_gitlab(g["url"], g["token"], g["verify_ssl"]) if g.get("token") else (False, "GITLAB_TOKEN kosong")
     line(ok, "GitLab", f"{g['url']} {info}")

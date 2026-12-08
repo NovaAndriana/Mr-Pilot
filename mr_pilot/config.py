@@ -282,6 +282,15 @@ def _tracker_env(cfg, raw):
         val = (os.environ.get(name) or "").strip()
         if val and not tk[group].get(key):
             tk[group][key] = val
+    # Dua pengaturan Plane yang sering diubah bisa diisi dari .env, jadi config.yaml lama tidak perlu diedit.
+    # Nilai yang ditulis di config.yaml tetap menang.
+    rplane = ((raw.get("tracker") or {}).get("plane") or {})
+    projs = (os.environ.get("PLANE_PROJECTS") or "").strip()
+    if projs and not rplane.get("projects"):
+        tk["plane"]["projects"] = [x.strip() for x in projs.split(",") if x.strip()]
+    wr = (os.environ.get("PLANE_WRITE") or "").strip().lower()
+    if wr and "write" not in rplane:
+        tk["plane"]["write"] = wr in ("true", "1", "yes", "on")
 
 
 def load_config(path="config.yaml"):
@@ -291,6 +300,7 @@ def load_config(path="config.yaml"):
         raw = yaml.safe_load(f) or {}
     cfg = _merge(DEFAULTS, _expand(raw))
     _tracker_env(cfg, raw)
+    cfg["_config_path"] = os.path.abspath(path)
 
     # paths relative to config folder
     for k in ("db_path", "log_file"):

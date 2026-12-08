@@ -120,7 +120,7 @@ tracker:
     workspace: ${PLANE_WORKSPACE:-}   # slug workspace (bagian dari URL Plane)
     api_key: ${PLANE_API_KEY:-}   # Profile Settings -> Personal Access Tokens
     write: false                  # true = MR Pilot boleh menulis ke Plane (buat sprint, isi sprint, pindahkan sisa); tiap perubahan tetap pratinjau + tombol Terapkan
-    projects: []                  # id / identifier / nama project; kosong = semua project
+    projects: []                  # id / identifier / nama project; kosong = semua project (atau isi PLANE_PROJECTS di .env)
     verify_ssl: true
 
 merge_order:

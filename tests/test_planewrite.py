@@ -307,3 +307,19 @@ def test_http_preview_then_apply_and_caches_are_dropped():
         assert code == 200 and not json.loads(out)["ok"] and "hak menulis" in json.loads(out)["message"]
     finally:
         srv.shutdown()
+
+
+def test_plane_projects_and_write_can_come_from_env_without_editing_config_yaml(tmp_path, monkeypatch):
+    from mr_pilot.config import load_config
+    cfgf = tmp_path / "config.yaml"
+    cfgf.write_text("tracker:\n  plane:\n    projects: []\n")          # config.yaml lama: tanpa 'write'
+    monkeypatch.setenv("PLANE_PROJECTS", "IDAS, AKUSIGNBUG")
+    monkeypatch.setenv("PLANE_WRITE", "true")
+    c = load_config(str(cfgf))
+    assert c["tracker"]["plane"]["projects"] == ["IDAS", "AKUSIGNBUG"] and c["tracker"]["plane"]["write"] is True
+    assert c["_config_path"] == str(cfgf)
+    cfgf.write_text("tracker:\n  plane:\n    projects: [OPS]\n    write: false\n")   # yang tertulis di yaml menang
+    c = load_config(str(cfgf))
+    assert c["tracker"]["plane"]["projects"] == ["OPS"] and c["tracker"]["plane"]["write"] is False
+    monkeypatch.delenv("PLANE_PROJECTS"); monkeypatch.delenv("PLANE_WRITE")
+    assert load_config(str(cfgf))["tracker"]["plane"]["write"] is False
