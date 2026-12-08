@@ -330,3 +330,13 @@ def test_ts_parses_jira_offsets_without_colon():
     assert _ts("2026-11-01T08:00:00.000+0000") == _ts("2026-11-01T08:00:00+00:00") == _ts("2026-11-01T08:00:00Z")
     assert _ts("2026-11-01T15:00:00.000+0700") == _ts("2026-11-01T08:00:00Z")
     assert _ts("bukan tanggal") is None and _ts(None) is None
+
+
+def test_pull_only_sprint_keys_and_reports_sprint_tickets_without_a_team_pic():
+    d, store = _daily()
+    day = date.today().isoformat()
+    r = d.pull_tracker(day, only_keys=["IDAS-2", "IDAS-3", "idas-77"])
+    assert r["created"] == 1 and r["sprint_total"] == 3
+    assert r["sprint_without_pic"] == ["IDAS-3", "IDAS-77"], "bukan milik anggota terdaftar / tidak terbaca"
+    assert [t["ticket"] for t in [x for tm in d.day(day)["teams"] for x in _flat(tm)]] == ["IDAS-2"]
+    assert d.pull_tracker(day)["created"] == 1, "tarikan biasa tetap menambah sisanya (IDAS-1)"

@@ -115,6 +115,7 @@
     <select id="trk" aria-label="Tracker task" title="Sumber task tim (Jira atau Plane)"><option value="jira">Jira</option><option value="plane">Plane</option><option value="none">Tanpa tracker</option></select>
     <button class="btn ghost sm" id="trk-test" title="Cek koneksi dan API key">Tes koneksi</button>
     <button class="btn ghost sm" id="pull"></button>
+    <button class="btn ghost sm" id="pull-sprint" hidden title="Tarik hanya tiket yang ada di sprint (Cycle) yang sedang berjalan di Plane">Tarik sprint berjalan</button>
     <button class="btn ghost sm" id="open-paste">Tempel teks Teams</button>
     <button class="btn ghost sm" id="open-add">Tambah task</button>
     <select id="copy-team" aria-label="Tim yang disalin"><option value="">Semua tim</option></select>
@@ -215,6 +216,7 @@ function render() {
   $("#trk").value = tk.provider;
   $("#pull").hidden = $("#trk-test").hidden = tk.provider === "none";
   $("#pull").textContent = `Tarik dari ${tk.label}`;
+  $("#pull-sprint").hidden = tk.provider !== "plane";
   $("#tiles").innerHTML = [["Task", s.tasks, "dicek hari ini"], ["Perlu dicek", s.warnings, "isi yang janggal"], ["Blocker", s.blockers, "masih tertahan"],
     ["Belum berubah", s.unchanged, "sama dengan kemarin"], ["Done", s.done, "selesai"]]
     .map(([l, n, x]) => `<div class="tile"><div class="l">${esc(l)}</div><div class="n">${fmt(n)}</div><div class="s">${esc(x)}</div></div>`).join("");
@@ -459,15 +461,20 @@ $("#trk-test").onclick = async () => {
   catch (ex) { toast("Gagal: " + ex.message); }
   $("#trk-test").disabled = false;
 };
-$("#pull").onclick = async () => {
-  $("#pull").disabled = true; toast("Menarik task dari tracker…");
+async function pullTasks(sprint) {
+  $("#pull").disabled = $("#pull-sprint").disabled = true; toast(sprint ? "Menarik task sprint berjalan…" : "Menarik task dari tracker…");
   try {
-    data = await api("/api/daily/pull", { method: "POST", body: JSON.stringify({ day }) }); render();
+    data = await api("/api/daily/pull", { method: "POST", body: JSON.stringify({ day, sprint }) }); render();
     const r = data.pulled, who = Object.entries(r.people).map(([n, c]) => `${n} ${c}`).join(", ");
-    toast(`${r.provider}: ${r.created} task baru${who ? " (" + who + ")" : ""}, ${r.existing} sudah ada.` + (r.created === 0 && r.unmatched ? ` ${r.unmatched} task bukan milik anggota tim yang terdaftar.` : ""));
+    let msg = `${r.provider}${sprint ? " (sprint berjalan)" : ""}: ${r.created} task baru${who ? " (" + who + ")" : ""}, ${r.existing} sudah ada.`;
+    if (sprint && r.sprint_without_pic && r.sprint_without_pic.length) msg += ` ${r.sprint_without_pic.length} tiket sprint tidak dimiliki anggota tim terdaftar: ${r.sprint_without_pic.slice(0, 6).join(", ")}${r.sprint_without_pic.length > 6 ? ", …" : ""}.`;
+    else if (!sprint && r.created === 0 && r.unmatched) msg += ` ${r.unmatched} task bukan milik anggota tim yang terdaftar.`;
+    toast(msg);
   } catch (ex) { toast("Gagal: " + ex.message); }
-  $("#pull").disabled = false;
-};
+  $("#pull").disabled = $("#pull-sprint").disabled = false;
+}
+$("#pull").onclick = () => pullTasks(false);
+$("#pull-sprint").onclick = () => pullTasks(true);
 $("#carry").onclick = async () => {
   try { data = await api("/api/daily/carry", { method: "POST", body: JSON.stringify({ day }) }); render(); toast(`${data.carried} task dibawa dari ${data.prev_day}.`); }
   catch (ex) { toast("Gagal: " + ex.message); }
